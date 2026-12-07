@@ -74,8 +74,9 @@
       }
     }
     function layout(){
+      let css;
       if(active||observeFullscreen){
-        const css=getComputedStyle(video);
+        css=getComputedStyle(video);
         const originalTransform=video.style.transform;
         if((!patched&&css.transform!=='none')||(originalTransform&&originalTransform!=='none')||css.objectFit!=='contain'||css.objectPosition!=='50% 50%'||(!patched&&css.clipPath!=='none')){
           const changed=hasBars(crop)||fullscreenBars;crop=empty();fullscreenBars=false;tracker.reset();unsupported=true;restore();
@@ -83,20 +84,37 @@
         }
         unsupported=false;
       }
-      if(!active||!hasBars(crop)){
+      if(!active||!hasBars(crop)||!video.videoWidth||!video.videoHeight){
         if(patched)restore();
         return null;
       }
-      // Undo our previous transform mathematically, avoiding style/layout churn.
+      // object-fit uses the untransformed content box. CSS clip/translate uses
+      // local border-box pixels; the light and danmaku consume viewport pixels.
       const r=video.getBoundingClientRect();
-      const box={left:r.left-dx,top:r.top-dy,width:r.width/scale,height:r.height/scale};
-      const g=geometry(box,video.videoWidth,video.videoHeight,crop,config.fillRemovedBars);
+      const edge=side=>(parseFloat(css['border'+side+'Width'])||0)+(parseFloat(css['padding'+side])||0);
+      const left=edge('Left'),right=edge('Right'),top=edge('Top'),bottom=edge('Bottom');
+      function borderSize(dimension,edges,fallback){
+        const size=parseFloat(css[dimension]);
+        return Number.isFinite(size)?size+(css.boxSizing==='border-box'?0:edges):fallback;
+      }
+      const width=borderSize('width',left+right,video.offsetWidth||r.width/scale);
+      const height=borderSize('height',top+bottom,video.offsetHeight||r.height/scale);
+      const content={left:0,top:0,width:width-left-right,height:height-top-bottom};
+      if(content.width<=0||content.height<=0||r.width<=0||r.height<=0){restore();return null;}
+      const sx=r.width/(width*scale),sy=r.height/(height*scale);
+      // Undo our last translation in viewport pixels even after a host resize.
+      const originX=r.left-dx*sx,originY=r.top-dy*sy;
+      const g=geometry(content,video.videoWidth,video.videoHeight,crop,config.fillRemovedBars);
       const i=g.inset;
-      video.style.setProperty('--biliglow-video-clip',`inset(${i.top}px ${i.right}px ${i.bottom}px ${i.left}px)`);
-      video.style.setProperty('--biliglow-video-transform',`translate(${g.dx}px,${g.dy}px) scale(${g.scale})`);
-      video.setAttribute('data-biliglow-bar-crop','');
-      scale=g.scale;dx=g.dx;dy=g.dy;patched=true;
-      return g.rect;
+      dx=g.dx+left*(1-g.scale);dy=g.dy+top*(1-g.scale);scale=g.scale;
+      const clip=`inset(${top+i.top}px ${right+i.right}px ${bottom+i.bottom}px ${left+i.left}px)`;
+      const transform=`translate(${dx}px,${dy}px) scale(${scale})`;
+      if(video.style.getPropertyValue('--biliglow-video-clip')!==clip)video.style.setProperty('--biliglow-video-clip',clip);
+      if(video.style.getPropertyValue('--biliglow-video-transform')!==transform)video.style.setProperty('--biliglow-video-transform',transform);
+      if(!video.hasAttribute('data-biliglow-bar-crop'))video.setAttribute('data-biliglow-bar-crop','');
+      patched=true;
+      return {left:originX+(left+g.rect.left)*sx,top:originY+(top+g.rect.top)*sy,
+        width:g.rect.width*sx,height:g.rect.height*sy};
     }
     restore(); // Remove only our inherited effects if the host cloned an old video.
     return {configure,sample,layout,reset,dispose:restore,get crop(){return crop;},get fullscreenBars(){return fullscreenBars;},get status(){return status;}};

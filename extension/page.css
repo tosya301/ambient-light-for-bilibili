@@ -115,6 +115,7 @@ html[data-biliglow-active] #playerWrap[data-biliglow-player-space] {
 html[data-biliglow-active] video[data-biliglow-bar-crop] {
   clip-path: var(--biliglow-video-clip) !important;
   transform: var(--biliglow-video-transform) !important;
+  transform-box: border-box !important;
   transform-origin: 0 0 !important;
 }
 html[data-biliglow-active] body { isolation: isolate; }

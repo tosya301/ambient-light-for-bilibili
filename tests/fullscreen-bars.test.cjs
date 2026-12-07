@@ -35,6 +35,7 @@ function harness({ settings = {}, mode = 'fullscreen', image = frame({ top: 22, 
     getPropertyValue(key) { return properties.get(key) || ''; } };
   const video = { style, paused, ended: false, readyState: 4, videoWidth: 1920,
     videoHeight: 1080, currentTime: 1,
+    hasAttribute(key) { return attributes.has(key); },
     setAttribute(key, value) { attributes.set(key, value); },
     removeAttribute(key) { attributes.delete(key); },
     getBoundingClientRect() { counts.rectReads++; return { left: 0, top: 0, width: 1728, height: 1080 }; } };
@@ -212,4 +213,57 @@ test('stable sample size reuses the bitmap and uncropped layouts skip picture ge
   assert.equal(h.counts.reads, 6, 'every eligible sample still reads a fresh frame');
   assert.equal(h.counts.composite, 'copy', 'transparent pixels replace previous samples');
   assert.equal(h.counts.rectReads, 0, 'fullscreen observation never uses crop geometry');
+});
+
+test('theater crop remains aligned across asymmetric padding, ancestor scale, fill changes and repeated layouts', () => {
+  const h = harness({ mode: 'theater', settings: { removeHorizontalBars: true, removeVerticalBars: true },
+    image: frame({ top: 18, bottom: 18, left: 32, right: 32 }) });
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} vs ${expected}`);
+  let width = 0, height = 0, sx = 1, sy = 1;
+  const origin = { x: 80, y: 50 };
+  function ownedTransform() {
+    const value = h.properties.get('--biliglow-video-transform');
+    if (!value) return [0, 0, 1];
+    return value.match(/-?[\d.]+(?:e[+-]?\d+)?/ig).map(Number);
+  }
+  h.video.getBoundingClientRect = () => {
+    const [dx, dy, scale] = ownedTransform();
+    return { left: origin.x + dx * sx, top: origin.y + dy * sy, width: width * scale * sx, height: height * scale * sy };
+  };
+  const [left, right, top, bottom] = [17, 24, 10, 18];
+  Object.assign(h.state.css, { paddingLeft: '14px', paddingRight: '20px', paddingTop: '8px', paddingBottom: '12px',
+    borderLeftWidth: '3px', borderRightWidth: '4px', borderTopWidth: '2px', borderBottomWidth: '6px' });
+  for (const boxSizing of ['content-box', 'border-box']) {
+    Object.assign(h.state.css, { width: '420.5px', height: '250.25px', boxSizing });
+    width = 420.5 + (boxSizing === 'content-box' ? left + right : 0);
+    height = 250.25 + (boxSizing === 'content-box' ? top + bottom : 0);
+    h.samples();
+    const crop = h.effect.crop;
+    assert.ok([crop.top, crop.right, crop.bottom, crop.left].every(n => n > 0));
+    for ([sx, sy] of [[2, 1.5], [0.8, 1.25], [1, 1]]) {
+      for (const fill of [false, true, true, false]) {
+        h.configure({ fillRemovedBars: fill });
+        const r = h.effect.layout(), [dx, dy, zoom] = ownedTransform();
+        const inset = h.properties.get('--biliglow-video-clip').match(/-?[\d.]+(?:e[+-]?\d+)?/ig).map(Number);
+        // Browser clip-path edges in viewport coordinates must equal the light mask.
+        const transformed = h.video.getBoundingClientRect();
+        near(r.left, transformed.left + inset[3] * zoom * sx);
+        near(r.top, transformed.top + inset[0] * zoom * sy);
+        near(r.width, transformed.width - (inset[1] + inset[3]) * zoom * sx);
+        near(r.height, transformed.height - (inset[0] + inset[2]) * zoom * sy);
+        const cw = width - left - right, ch = height - top - bottom;
+        const fit = Math.min(cw / h.video.videoWidth, ch / h.video.videoHeight);
+        const iw = fit * h.video.videoWidth, ih = fit * h.video.videoHeight;
+        const w = iw * (1 - crop.left - crop.right), tall = ih * (1 - crop.top - crop.bottom);
+        near(zoom, fill ? Math.min(cw / w, ch / tall) : 1);
+        near(r.width, w * zoom * sx); near(r.height, tall * zoom * sy);
+        near(r.left, origin.x + (left + (fill ? (cw - w * zoom) / 2 : (cw - iw) / 2 + iw * crop.left)) * sx);
+        near(r.top, origin.y + (top + (fill ? (ch - tall * zoom) / 2 : (ch - ih) / 2 + ih * crop.top)) * sy);
+        if (!fill) { near(dx, 0); near(dy, 0); }
+      }
+    }
+  }
+  h.video.videoWidth = 0;
+  assert.equal(h.effect.layout(), null);
+  assert.equal(h.attributes.has('data-biliglow-bar-crop'), false);
 });
