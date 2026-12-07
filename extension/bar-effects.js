@@ -49,7 +49,10 @@
         ||(lastTime===video.currentTime&&!(observing&&video.paused)))return;
       lastSample=now;lastTime=video.currentTime;
       try{
-        sampleCanvas.height=Math.max(90,Math.min(320,Math.round(320*video.videoHeight/video.videoWidth)));
+        const height=Math.max(90,Math.min(320,Math.round(320*video.videoHeight/video.videoWidth)));
+        if(sampleCanvas.height!==height)sampleCanvas.height=height;
+        // Transparent video pixels must replace the previous sample as well.
+        ctx.globalCompositeOperation='copy';
         ctx.drawImage(video,0,0,sampleCanvas.width,sampleCanvas.height);
         const image=ctx.getImageData(0,0,sampleCanvas.width,sampleCanvas.height);
         const detected=observing?globalThis.BiliGlowBars.detectFullscreenBars(image):globalThis.BiliGlowBars.detect(image,{
@@ -63,7 +66,7 @@
           if(nextBars!==fullscreenBars){fullscreenBars=nextBars;onChange();}
           return;
         }
-        if(next&&JSON.stringify(next)!==JSON.stringify(crop)){crop=next;onChange();}
+        if(next.top!==crop.top||next.bottom!==crop.bottom||next.left!==crop.left||next.right!==crop.right){crop=next;onChange();}
         setStatus(hasBars(crop)?`已去边 · 上下 ${Math.round((crop.top+crop.bottom)*100)}% / 左右 ${Math.round((crop.left+crop.right)*100)}%`:'未确认稳定边框 · 保留原画');
       }catch(error){
         unreadable=true;crop=empty();fullscreenBars=false;restore();onChange();
@@ -80,10 +83,13 @@
         }
         unsupported=false;
       }
+      if(!active||!hasBars(crop)){
+        if(patched)restore();
+        return null;
+      }
       // Undo our previous transform mathematically, avoiding style/layout churn.
       const r=video.getBoundingClientRect();
       const box={left:r.left-dx,top:r.top-dy,width:r.width/scale,height:r.height/scale};
-      if(!active||!hasBars(crop)){restore();return null;}
       const g=geometry(box,video.videoWidth,video.videoHeight,crop,config.fillRemovedBars);
       const i=g.inset;
       video.style.setProperty('--biliglow-video-clip',`inset(${i.top}px ${i.right}px ${i.bottom}px ${i.left}px)`);

@@ -8,11 +8,6 @@
   const COLOR_TOLERANCE = 16;
   const MAX_NOISE_FRACTION = 0.025;
 
-  function median(values) {
-    values.sort((a, b) => a - b);
-    return values[Math.floor(values.length / 2)];
-  }
-
   function distance(data, offset, color) {
     return Math.max(Math.abs(data[offset] - color[0]),
       Math.abs(data[offset + 1] - color[1]), Math.abs(data[offset + 2] - color[2]));
@@ -40,6 +35,23 @@
       return (y * w + x) * 4;
     };
 
+    // The renderer supplies unorm8 ImageData. Typed-array sort is numeric and
+    // keeps the original order statistics for other numeric sample formats too.
+    const SampleArray = data instanceof Uint8ClampedArray || data instanceof Uint8Array ? Uint8Array : Float64Array;
+    function sortedChannels(left, top, right, bottom, step) {
+      const count = Math.ceil((right - left) / step) * Math.ceil((bottom - top) / step);
+      const red = new SampleArray(count), green = new SampleArray(count), blue = new SampleArray(count);
+      let index = 0;
+      for (let y = top; y < bottom; y += step) {
+        for (let x = left; x < right; x += step) {
+          const p = (y * w + x) * 4;
+          red[index] = data[p]; green[index] = data[p + 1]; blue[index] = data[p + 2];
+          index++;
+        }
+      }
+      return [red.sort(), green.sort(), blue.sort()];
+    }
+
     function line(horizontal, end, depth, start, stop, color, stats) {
       let bad = 0, total = 0, sum = 0;
       for (let along = start; along < stop; along++) {
@@ -56,14 +68,11 @@
       const length = horizontal ? w : h, extent = horizontal ? h : w;
       const start = profile.fullWidth ? 0 : Math.ceil(length * 0.25);
       const stop = profile.fullWidth ? length : Math.floor(length * 0.75);
-      const channels = [[], [], []];
-      for (let depth = 0; depth < MIN_PIXELS; depth++) {
-        for (let along = start; along < stop; along++) {
-          const p = offset(horizontal, along, depth, end);
-          for (let c = 0; c < 3; c++) channels[c].push(data[p + c]);
-        }
-      }
-      const color = channels.map(median);
+      const first = end ? extent - MIN_PIXELS : 0;
+      const channels = horizontal
+        ? sortedChannels(start, first, stop, first + MIN_PIXELS, 1)
+        : sortedChannels(first, start, first + MIN_PIXELS, stop, 1);
+      const color = channels.map(values => values[Math.floor(values.length / 2)]);
       if (!colored && Math.max(...color) > 28) return { possible: false };
       const max = Math.floor(extent * MAX_FRACTION);
       let size = 0;
@@ -120,21 +129,13 @@
 
     // A single solid picture (white title card, black scene, colored fade) is
     // insufficient evidence even if a strong rectangular border surrounds it.
-    const channels = [[], [], []];
     const left = horizontal || vertical ? proposed.left : Math.floor(w * 0.25);
     const right = horizontal || vertical ? w - proposed.right : Math.ceil(w * 0.75);
     const top = horizontal || vertical ? proposed.top : Math.floor(h * 0.25);
     const bottom = horizontal || vertical ? h - proposed.bottom : Math.ceil(h * 0.75);
-    for (let y = top; y < bottom; y += 3) {
-      for (let x = left; x < right; x += 3) {
-        const p = (y * w + x) * 4;
-        for (let c = 0; c < 3; c++) channels[c].push(data[p + c]);
-      }
-    }
-    const variation = Math.max(...channels.map(values => {
-      values.sort((a, b) => a - b);
-      return values[Math.floor(values.length * 0.9)] - values[Math.floor(values.length * 0.1)];
-    }));
+    const channels = sortedChannels(left, top, right, bottom, 3);
+    const variation = Math.max(...channels.map(values =>
+      values[Math.floor(values.length * 0.9)] - values[Math.floor(values.length * 0.1)]));
     if (variation < 30) return null;
     const cropHorizontal = horizontal && enabled.horizontal;
     const cropVertical = vertical && enabled.vertical;

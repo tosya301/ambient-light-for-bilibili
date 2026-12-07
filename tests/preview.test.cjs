@@ -35,7 +35,7 @@ function fixture(reducedMotion=false) {
   vm.runInNewContext(fs.readFileSync(require.resolve('../extension/preview.js'),'utf8'),sandbox);
   const preview=sandbox.BiliGlowPreview.create(element);
   return {
-    preview,styles,doc,motion,queue,docEvents,motionEvents,
+    preview,element,styles,doc,motion,queue,docEvents,motionEvents,
     get paints(){return paintCount;},get blends(){return blendCount;},get observer(){return observer;},
     intersect(value){observer.callback([{target:element,isIntersecting:value}]);},
     visibility(hidden){doc.hidden=hidden;docEvents.get('visibilitychange')?.();},
@@ -89,7 +89,7 @@ test('clear preview covers the panel without spatial or temporal blur and restor
   f.frames(20);const blends=f.blends;
   f.preview.update({clearBackground:true});
   assert.equal(f.styles.get('--preview-blur'),'0px');assert.equal(f.styles.get('--preview-transition'),'0ms');
-  assert.ok(Number(f.styles.get('--preview-scale'))*144>=354,'clear image covers the panel width');
+  assert.equal(f.element.dataset.background,'clear');
   f.frames(30);assert.equal(f.blends,blends,'moving clear preview replaces each frame');
   f.preview.update({clearBackground:false});
   assert.equal(f.styles.get('--preview-scale'),originalScale);assert.equal(f.styles.get('--preview-blur'),originalBlur);

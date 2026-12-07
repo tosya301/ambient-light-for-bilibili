@@ -120,3 +120,45 @@ test('tracker accepts small jitter conservatively, resets on source changes, and
   leaked.top = 0.2;
   assert.deepEqual(tracker.current, ZERO);
 });
+
+test('texture confidence uses exact channel deciles across sample sizes and threshold ties', () => {
+  for (const [width, height] of [[16, 16], [31, 29], [74, 41], [133, 87]]) {
+    const sample = frame({ width, height, flat: [100, 100, 100] });
+    const points = [];
+    for (let y = Math.floor(height / 4); y < Math.ceil(3 * height / 4); y += 3)
+      for (let x = Math.floor(width / 4); x < Math.ceil(3 * width / 4); x += 3)
+        points.push(4 * (width * y + x));
+    const rank = Math.floor(points.length * 0.9);
+    for (const channel of [0, 1, 2]) for (const delta of [29, 30, 31]) {
+      for (const split of [rank - 1, rank, rank + 1]) {
+        points.forEach((offset, index) => { sample.data[offset + channel] = index < split ? 100 : 100 + delta; });
+        const expected = split <= rank && delta >= 30 ? ZERO : null;
+        assert.deepEqual(detect(sample), expected, `${width}×${height}, channel ${channel}, delta ${delta}, split ${split}`);
+      }
+      points.forEach(offset => { sample.data[offset + channel] = 100; });
+    }
+  }
+});
+
+test('transpose swaps detected margins across odd and even dimensions and independently enabled axes', () => {
+  for (const [width, height] of [[32, 49], [79, 56], [103, 117]]) {
+    for (const [top, left] of [[0, 0], [2, 0], [0, 3], [3, 5]]) {
+      const source = frame({ width, height, top, bottom: top, left, right: left });
+      const transpose = { width: height, height: width, data: new Uint8ClampedArray(source.data.length) };
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const p = 4 * (y * width + x);
+        transpose.data.set(source.data.subarray(p, p + 4), 4 * (x * height + y));
+      }
+      for (const [horizontal, vertical] of [[true, true], [true, false], [false, true]]) {
+        const original = detect(source, { horizontal, vertical });
+        assert.deepEqual(original, {
+          top: horizontal ? top / height : 0, bottom: horizontal ? top / height : 0,
+          left: vertical ? left / width : 0, right: vertical ? left / width : 0
+        });
+        assert.deepEqual(detect(transpose, { horizontal: vertical, vertical: horizontal }), {
+          top: original.left, bottom: original.right, left: original.top, right: original.bottom
+        });
+      }
+    }
+  }
+});

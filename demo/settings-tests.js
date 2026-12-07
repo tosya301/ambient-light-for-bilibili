@@ -37,6 +37,18 @@ document.querySelector('#run-ui-tests').addEventListener('click',async event=>{
   check(snapshot(video)===hidden,'离开光效页后暂停隐藏预览');
   root.querySelector('[data-tab="light"]').click();await wait(220);
   check(snapshot(video)!==hidden,'回到光效页后恢复预览');
+  root.querySelector('[data-tab="picture"]').click();
+  await BiliGlow.storage.set({clearBackground:true});
+  root.querySelector('[data-tab="light"]').click();
+  const coversPreview=()=>{
+   const rect=glow.getBoundingClientRect(),box=preview.getBoundingClientRect();
+   return Math.abs(rect.left-box.left-preview.clientLeft)<1 && Math.abs(rect.top-box.top-preview.clientTop)<1
+    && Math.abs(rect.width-preview.clientWidth)<1 && Math.abs(rect.height-preview.clientHeight)<1;
+  };
+  check(coversPreview(),'在隐藏时切换清晰背景，再打开仍完整铺满预览');
+  const originalWidth=preview.style.width;
+  try{preview.style.width='170px';check(coversPreview(),'面板变窄后清晰背景即时适配');}
+  finally{preview.style.width=originalWidth;}
   root.querySelector('#enabled').click();await wait(50);
   check(!root.querySelector('#enabled').checked&&root.querySelector('[data-enabled-state]').textContent==='已关闭','总开关与状态文字同步');
   root.querySelector('.reset').click();await wait(80);

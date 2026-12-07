@@ -28,7 +28,7 @@ function frame({ top = 0, bottom = 0, left = 0, right = 0,
 function harness({ settings = {}, mode = 'fullscreen', image = frame({ top: 22, bottom: 22 }),
   paused = false, css = {} } = {}) {
   const properties = new Map([['--host-property', 'preserved']]), attributes = new Map();
-  const counts = { draws: 0, reads: 0, changes: 0, writes: 0 };
+  const counts = { draws: 0, reads: 0, changes: 0, writes: 0, rectReads: 0, bitmapResizes: 0 };
   const style = { transform: '', clipPath: '',
     setProperty(key, value) { counts.writes++; properties.set(key, value); },
     removeProperty(key) { properties.delete(key); },
@@ -37,11 +37,13 @@ function harness({ settings = {}, mode = 'fullscreen', image = frame({ top: 22, 
     videoHeight: 1080, currentTime: 1,
     setAttribute(key, value) { attributes.set(key, value); },
     removeAttribute(key) { attributes.delete(key); },
-    getBoundingClientRect() { return { left: 0, top: 0, width: 1728, height: 1080 }; } };
+    getBoundingClientRect() { counts.rectReads++; return { left: 0, top: 0, width: 1728, height: 1080 }; } };
   const state = { image, error: null, readError: null, now: 0, css: { transform: 'none', clipPath: 'none',
     objectFit: 'contain', objectPosition: '50% 50%', ...css } };
-  const canvas = { width: 320, height: 180, getContext() { return {
-    drawImage(source) { assert.equal(source, video); counts.draws++; if (state.error) throw state.error; },
+  let height = 180;
+  const canvas = { width: 320, get height() { return height; },
+    set height(value) { counts.bitmapResizes++; height = value; }, getContext() { return {
+    drawImage(source) { assert.equal(source, video); counts.draws++; counts.composite = this.globalCompositeOperation; if (state.error) throw state.error; },
     getImageData() { counts.reads++; if (state.readError) throw state.readError; return state.image; }
   }; } };
   const context = vm.createContext({ document: { createElement(tag) { assert.equal(tag, 'canvas'); return canvas; } },
@@ -197,4 +199,17 @@ test('disabled, normal mode and unready fullscreen video never read source pixel
   const unready = harness(); unready.video.readyState = 1; unready.samples(4);
   assert.equal(unready.counts.draws, 0); assert.equal(unready.effect.fullscreenBars, false);
   unready.assertUnchangedPicture();
+});
+
+test('stable sample size reuses the bitmap and uncropped layouts skip picture geometry', () => {
+  const h = harness();
+  const initial = h.counts.bitmapResizes;
+  h.samples();
+  assert.equal(h.counts.bitmapResizes, initial);
+  h.video.videoHeight = h.video.videoWidth;
+  h.samples();
+  assert.equal(h.counts.bitmapResizes, initial + 1, 'resize exactly once for a new aspect ratio');
+  assert.equal(h.counts.reads, 6, 'every eligible sample still reads a fresh frame');
+  assert.equal(h.counts.composite, 'copy', 'transparent pixels replace previous samples');
+  assert.equal(h.counts.rectReads, 0, 'fullscreen observation never uses crop geometry');
 });

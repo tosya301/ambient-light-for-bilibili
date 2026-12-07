@@ -21,10 +21,9 @@
       const strength=clamp(settings.strength,0,150);
       element.dataset.enabled=String(settings.enabled);
       element.dataset.background=settings.clearBackground?'clear':'glow';
-      const box=element.getBoundingClientRect?.()||{width:354,height:110};
       const values={
         '--preview-opacity':settings.enabled?Math.min(1,strength/100)*.94:0,
-        '--preview-scale':settings.clearBackground?Math.max(box.width/144,box.height/81):1.05+(clamp(settings.spread,30,400)-30)/370*1.6,
+        '--preview-scale':1.05+(clamp(settings.spread,30,400)-30)/370*1.6,
         '--preview-blur':settings.clearBackground?'0px':`${5+(clamp(settings.blur,20,140)-20)/120*15}px`,
         '--preview-saturation':clamp(settings.saturation,50,200)/100,
         '--preview-brightness':1+strength/150*.3,
