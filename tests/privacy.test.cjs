@@ -193,6 +193,10 @@ function contentHarness(initial,delayed=false,live=false,options={}){
     BiliGlowVideoBars:{create(boundVideo,callbacks){counts.barCreates++;return {crop:{top:0,bottom:0,left:0,right:0},configure(settings,mode){barConfigurations.push({video:boundVideo,settings,mode});},layout(){return null;},
       sample(now,eligible){counts.barSamples++;if(eligible)counts.fullscreenSamples++;options.onBarSample?.(eligible,callbacks);},get fullscreenBars(){return options.fullscreenBars;},reset(){},dispose(){counts.barDisposals++;}};}}
   });
+  if(options.nativeBars){
+    vm.runInContext(source('bars.js'),context);
+    vm.runInContext(source('bar-effects.js'),context);
+  }
   vm.runInContext(source('player.js'),context);
   vm.runInContext(source('content.js'),context);
   return {counts,html,body,frames,video,container,context,barConfigurations,panelCalls,comments,addComment,composers,addComposer,
@@ -606,6 +610,16 @@ test('detached VOD player cannot clear the light before the next player check',a
   assert.equal(root.style.display,'none','the bound player can still reset its own light');
 });
 
+test('a paused VOD handoff paints once even when the bar detector requests its initial refresh',async()=>{
+  const h=contentHarness({privacyAccepted:true,enabled:true},false,false,{paused:true,nativeBars:true});
+  await h.ready();h.flush();
+  assert.equal(h.counts.draws,1);
+  const next=h.replaceVideo();h.reconcile();h.flush();
+  assert.equal(h.counts.draws,2);assert.equal(h.counts.paints.at(-1).args[0],next);
+  h.mediaEvent(next,'seeked');h.flush();
+  assert.equal(h.counts.draws,3,'a later seek still paints the current frame');
+});
+
 test('pending redraws follow their player across repeated paused live handoffs',async()=>{
   const h=contentHarness({privacyAccepted:true,enabled:true},false,true,{paused:true});
   await h.ready();h.flush();
@@ -817,6 +831,50 @@ test('comment surface state follows native fullscreen immediately and never accu
   assert.equal(host.hasAttribute('data-biliglow-comments-active'),false);
   assert.equal(host.hasAttribute('data-biliglow-comments-dark'),false);
   assert.equal(host.shadowRoot.children.length,0,'revocation removes owned styles synchronously');
+});
+
+test('scroll and idle polls leave unchanged comment theme attributes alone',async()=>{
+  const h=contentHarness({privacyAccepted:true,enabled:true},false,false,{comments:true});
+  await h.ready();h.flush();
+  const host=h.comments[0],calls=[];
+  for(const method of ['toggleAttribute','setAttribute']){
+    const original=host[method];
+    host[method]=function(key,...rest){
+      if(key.startsWith('data-biliglow-comments-'))calls.push(key);
+      return original.call(this,key,...rest);
+    };
+  }
+  for(let i=0;i<8;i++){h.windowEvent('scroll');h.flush();h.reconcile();}
+  assert.equal(calls.length,0);
+  const fresh=h.addComment();h.reconcile();
+  assert.ok(fresh.hasAttribute('data-biliglow-comments-dark'));
+  host.removeAttribute('data-biliglow-comments-active');h.reconcile();
+  assert.ok(host.hasAttribute('data-biliglow-comments-active'),'an external change is repaired on discovery');
+  h.change({privacyAccepted:true,enabled:true,dark:false});
+  for(const comment of [host,fresh])assert.equal(comment.hasAttribute('data-biliglow-comments-dark'),false);
+});
+
+test('background polls skip player discovery and resume immediately on the current video',async()=>{
+  const h=contentHarness({privacyAccepted:true,enabled:true});await h.ready();h.flush();
+  h.context.document.hidden=true;h.documentEvent('visibilitychange');
+  const next=h.replaceVideo(),before={...h.counts};
+  for(let i=0;i<5;i++)h.reconcile();
+  assert.equal(h.counts.videoQueries,before.videoQueries);
+  assert.equal(h.counts.draws,before.draws);
+  h.context.document.hidden=false;h.documentEvent('visibilitychange');h.flush();
+  assert.equal(h.counts.paints.at(-1).args[0],next);
+  assert.equal(h.frames.size,1);
+});
+
+test('inactive polling preserves a cleared canvas and still notices SPA navigation',async()=>{
+  const h=contentHarness({privacyAccepted:true,enabled:false});await h.ready();h.flush();
+  const root=h.body.children.find(el=>'biliglowRoot' in el.dataset),canvas=root.shadowRoot.children[0];
+  let resets=0;
+  Object.defineProperty(canvas,'width',{get:()=>256,set(){resets++;}});
+  for(let i=0;i<5;i++)h.reconcile();
+  assert.equal(resets,0);assert.equal(h.counts.videoQueries,0);
+  h.navigate('/');assert.equal(h.ui.style.display,'none');
+  h.navigate('/video/next');assert.equal(h.ui.style.display,'block');assert.equal(h.counts.videoQueries,0);
 });
 
 test('rebuilt comment hosts are adopted and old hosts lose all extension state',async()=>{

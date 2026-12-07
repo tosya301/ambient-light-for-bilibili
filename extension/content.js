@@ -11,7 +11,6 @@
   let launcherPosition=null,drag=null,suppressLauncherClick=false;
   const setBarStatus=text=>{barStatus=text;panel?.setBarStatus(text);};
   let kind=P.pageKind(location);
-  const isSupported=()=>{kind=P.pageKind(location);return Boolean(kind);};
   // Bilibili comments live in open shadow roots. Page CSS cannot reach the
   // editor or the fixed bottom wrapper; changing inherited --bg1/--bg3 would
   // also erase emoji menus and dialogs. Only patch these observed surfaces.
@@ -76,10 +75,14 @@
   };
   // Firefox does not implement :host-context(). Mirror only our own active
   // state onto known hosts, including immediate fullscreen mode transitions.
+  let commentsActive=false,commentsDark=false;
   function setCommentActivity(active){
+    const enabled=active&&kind==='video',dark=enabled&&settings.dark;
+    if(enabled===commentsActive&&dark===commentsDark)return;
+    commentsActive=enabled;commentsDark=dark;
     for(const host of commentStyles.keys()){
-      host.toggleAttribute('data-biliglow-comments-active',active&&kind==='video');
-      host.toggleAttribute('data-biliglow-comments-dark',active&&kind==='video'&&settings.dark);
+      host.toggleAttribute('data-biliglow-comments-active',enabled);
+      host.toggleAttribute('data-biliglow-comments-dark',dark);
     }
   }
   function syncCommentSurfaces(){
@@ -99,8 +102,8 @@
         if(!shadow)continue;
         const css=commentCSS[host.localName];
         if(css){
-          host.setAttribute('data-biliglow-comments-active','');
-          host.toggleAttribute('data-biliglow-comments-dark',Boolean(settings.dark));
+          if(!host.hasAttribute('data-biliglow-comments-active'))host.setAttribute('data-biliglow-comments-active','');
+          if(host.hasAttribute('data-biliglow-comments-dark')!==settings.dark)host.toggleAttribute('data-biliglow-comments-dark',settings.dark);
           let style=commentStyles.get(host);
           if(!style){
             style=document.createElement('style');style.dataset.biliglowComments='';
@@ -268,6 +271,8 @@
       // Clear footage must replace the previous picture, including motion.
       ctx.globalAlpha=(clearPlan||!painted||force)?1:B.blendAlpha(dt,settings.smoothing);
       ctx.drawImage(video,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+      // A full paint also satisfies a refresh already queued by the bar detector or a media event.
+      if(force)needsDraw=false;
       painted=true;lastFrame=now;frames++;root.dataset.frames=String(frames);
       root.style.display='block';root.style.visibility='visible';updatePlaybackStatus();
     }catch(error){
@@ -284,7 +289,7 @@
       layoutId=null;
       // A removal can reach ResizeObserver before the next periodic player check.
       if(video&&!video.isConnected){reconcile();return;}
-      layout();
+      if(layoutDirty)layout();
       if(allowed()){if(needsDraw||!painted)draw(performance.now(),true);startFrames();}
       needsDraw=false;
     });
@@ -321,7 +326,7 @@
     const presentation=P.presentation(video,kind,fs);
     const ownFullscreen=presentation.native;
     const ready=kind!=='live'||Boolean(video?.readyState>=2&&!video.ended&&!blocked);
-    const active=supported&&B.isActive(settings)&&Boolean(video?.isConnected)&&ready&&(!fs||Boolean(ownFullscreen));
+    const active=supported&&Boolean(video?.isConnected)&&ready&&(!fs||Boolean(ownFullscreen));
     document.documentElement.toggleAttribute('data-biliglow-active',active);
     setCommentActivity(active);
     document.documentElement.toggleAttribute('data-biliglow-live',kind==='live'&&active);
@@ -338,7 +343,7 @@
     clearPlan=nextClear;
     root.dataset.background=clearPlan?'clear':'glow';
     if(!clearPlan&&(wasClear||canvas.width!==256)){canvas.width=256;canvas.height=144;painted=false;}
-    barEffect?.configure({...settings,enabled:active},mode);
+    barEffect?.configure(active?settings:{...settings,enabled:false},mode);
     let croppedRect=barEffect?.layout();
     root.dataset.mode=mode;
     const parent=stage||document.body;
@@ -355,7 +360,7 @@
     // Apply the frame and its page footprint before measuring the video. A
     // taller recording can grow when rounded clipping becomes active.
     const origin=root.getBoundingClientRect();
-    const frame=frameEffect?.update(video,{...settings,enabled:active},kind,mode,origin,()=>{
+    const frame=frameEffect?.update(video,settings,kind,mode,origin,()=>{
       // Rounding can change the frame's flex minimum. Measure bar geometry
       // again after that sizing rule, before clipping the actual picture.
       croppedRect=barEffect?.layout();return croppedRect;
@@ -371,8 +376,8 @@
       &&P.hasFullscreenLetterboxGaps(rect,origin);
     // Independent from rounded/shadow gates: normal/webpage square corners
     // still constrain render layers to the current visible image.
-    danmakuEffect.update(video,{...settings,enabled:active},kind,mode,rect);
-    if(kind==='live')liveBoundsEffect.update(video,{...settings,enabled:active},mode,rect,presentation);
+    danmakuEffect.update(video,settings,kind,mode,rect);
+    if(kind==='live')liveBoundsEffect.update(video,settings,mode,rect,presentation);
     else liveBoundsEffect.clear();
     visible=r.width>=160&&r.height>=90&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;
     if(!visible){root.style.display='none';cancelFrames();setStatus('播放器离开视野 · 已省电暂停');return;}
@@ -436,7 +441,7 @@
     }
   }
   function reconcile(){
-    supported=isSupported();
+    kind=P.pageKind(location);supported=Boolean(kind);
     if(supported)ensureUI();
     if(!B.isActive(settings)){
       // Before consent (or while disabled), only inspect the route and show our entry point.
@@ -471,10 +476,19 @@
   window.addEventListener('scroll',invalidate,{passive:true,capture:true});
   document.addEventListener('fullscreenchange',()=>{cancelLauncherDrag();positionLauncher();invalidate();});
   window.addEventListener('blur',cancelLauncherDrag);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelFrames();if(root)root.style.display='none';}else invalidate();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      cancelFrames();
+      if(root)root.style.display='none';
+      if(video)setStatus('后台待机');
+    }else reconcile();
+  });
   window.addEventListener('popstate',reconcile);
   // Catches pushState routes and player replacement without observing every danmaku mutation.
-  setInterval(reconcile,1000);
+  setInterval(()=>{
+    if(document.hidden)return;
+    if((supported&&B.isActive(settings))||P.pageKind(location)!==kind)reconcile();
+  },1000);
   if(globalThis.chrome?.runtime?.onMessage)chrome.runtime.onMessage.addListener((message,_sender,reply)=>{
     if(message?.type==='BILIGLOW_STATUS')reply({...status,barStatus});
   });
