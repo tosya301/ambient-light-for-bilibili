@@ -280,7 +280,14 @@
   function invalidate(force=false){
     layoutDirty=true;needsDraw=needsDraw||force===true;
     if(layoutId!==null)return;
-    layoutId=requestAnimationFrame(()=>{layoutId=null;layout();if(allowed()){if(needsDraw||!painted)draw(performance.now(),true);startFrames();}needsDraw=false;});
+    layoutId=requestAnimationFrame(()=>{
+      layoutId=null;
+      // A removal can reach ResizeObserver before the next periodic player check.
+      if(video&&!video.isConnected){reconcile();return;}
+      layout();
+      if(allowed()){if(needsDraw||!painted)draw(performance.now(),true);startFrames();}
+      needsDraw=false;
+    });
   }
   function updatePlaybackStatus(){
     const label=mode==='theater'?'宽屏环绕':mode==='fullscreen'?'全屏环绕':kind==='live'?'直播透光':clearPlan?'清晰全屏背景':'背景透光';
@@ -400,6 +407,8 @@
   const modeObserver=new MutationObserver(()=>invalidate());
   function bind(next){
     if(next===video)return;
+    // The shared layout callback can run after the handoff. Its forced paint belonged to the old video.
+    needsDraw=false;
     cancelFrames();cleanVideo();barEffect?.dispose();barEffect=null;frameEffect?.clear();danmakuEffect.clear();liveBoundsEffect.clear();resizeObserver.disconnect();modeObserver.disconnect();setStage(null);video=next;painted=false;lastFrame=0;blocked=false;
     if(canvas){canvas.width=256;canvas.height=144;root.style.display='none';}
     if(!next){setStatus('等待播放器');return;}
@@ -410,8 +419,13 @@
     const reset=()=>{barEffect?.reset();painted=false;lastFrame=0;blocked=false;canvas.width=256;canvas.height=144;root.style.display='none';setStatus('等待视频加载');invalidate();};
     const seek=()=>{barEffect?.reset();refresh();};
     const events={playing:refresh,loadeddata:refresh,loadedmetadata:reset,seeked:seek,pause,ended:pause,emptied:reset,resize:seek,enterpictureinpicture:invalidate,leavepictureinpicture:invalidate};
-    for(const [type,fn] of Object.entries(events))next.addEventListener(type,fn);
-    cleanVideo=()=>{for(const [type,fn] of Object.entries(events))next.removeEventListener(type,fn);};
+    const handleMediaEvent=event=>{
+      // A removed media element can still emit pause or emptied before we rebind.
+      if(next.isConnected)events[event.type](event);
+    };
+    const eventTypes=Object.keys(events);
+    for(const type of eventTypes)next.addEventListener(type,handleMediaEvent);
+    cleanVideo=()=>{for(const type of eventTypes)next.removeEventListener(type,handleMediaEvent);};
     resizeObserver.observe(next);invalidate();
     if(kind==='live'){
       for(let el=next.parentElement;el&&el!==document.body;el=el.parentElement)

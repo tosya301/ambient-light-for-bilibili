@@ -99,9 +99,9 @@ function contentHarness(initial,delayed=false,live=false,options={}){
   const counts={videoQueries:0,videoReads:0,draws:0,paints:[],barCreates:0,barSamples:0,fullscreenSamples:0,barDisposals:0,cancelled:0};
   const barConfigurations=[];
   const windowEvents=new Map(),documentEvents=new Map(),panelCalls={mounted:0,focused:0};
-  const rafs=new Map(),frames=new Map(),intervals=[];let nextId=0,onSettings,resolveInitial,rejectInitial;
+  const rafs=new Map(),frames=new Map(),intervals=[];let nextId=0,onSettings,resolveInitial,rejectInitial,onVideoResize;
   function dispatch(target,type,values={}){
-    const event={button:0,isPrimary:true,pointerId:1,clientX:0,clientY:0,detail:1,defaultPrevented:false,propagationStopped:false,
+    const event={type,button:0,isPrimary:true,pointerId:1,clientX:0,clientY:0,detail:1,defaultPrevented:false,propagationStopped:false,
       preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.propagationStopped=true;},...values};
     (target instanceof Map?target:target.events).get(type)?.(event);return event;
   }
@@ -185,7 +185,11 @@ function contentHarness(initial,delayed=false,live=false,options={}){
     requestAnimationFrame(fn){const id=++nextId;rafs.set(id,fn);return id;},
     setTimeout(fn){const id=++nextId;rafs.set(id,fn);return id;},clearTimeout(id){rafs.delete(id);},
     setInterval(fn){intervals.push(fn);},
-    ResizeObserver:class{observe(){}disconnect(){}},MutationObserver:class{observe(){}disconnect(){}},
+    ResizeObserver:class{
+      constructor(fn){this.notify=fn;}
+      observe(target){if(target.tagName==='VIDEO')onVideoResize=this.notify;}
+      disconnect(){}
+    },MutationObserver:class{observe(){}disconnect(){}},
     BiliGlowVideoBars:{create(boundVideo,callbacks){counts.barCreates++;return {crop:{top:0,bottom:0,left:0,right:0},configure(settings,mode){barConfigurations.push({video:boundVideo,settings,mode});},layout(){return null;},
       sample(now,eligible){counts.barSamples++;if(eligible)counts.fullscreenSamples++;options.onBarSample?.(eligible,callbacks);},get fullscreenBars(){return options.fullscreenBars;},reset(){},dispose(){counts.barDisposals++;}};}}
   });
@@ -195,6 +199,8 @@ function contentHarness(initial,delayed=false,live=false,options={}){
     get ui(){return html.children.find(element=>'biliglowUi' in element.dataset);},
     get launcher(){return this.ui.shadowRoot.launcher;},get panelHost(){return this.ui.shadowRoot.holder;},
     pointer(type,values){return dispatch(this.launcher,type,values);},
+    mediaEvent(target,type){return dispatch(target,type);},
+    videoResize(){onVideoResize();},
     windowEvent(type,values){return dispatch(windowEvents,type,values);},
     documentEvent(type,values){return dispatch(documentEvents,type,values);},
     resize(width,height){context.innerWidth=width;context.innerHeight=height;dispatch(windowEvents,'resize');},
@@ -583,6 +589,40 @@ test('watch-later SPA exit/return and video replacement dispose and rebind the n
   assert.equal(h.html.hasAttribute('data-biliglow-live'),false);assert.equal(h.html.hasAttribute('data-biliglow-active'),true);
   h.change({...settings,privacyAccepted:false});h.flush();
   assert.equal(h.frames.size,0);assert.equal(next.events.size,0);assert.equal(h.counts.barDisposals,3);
+});
+
+test('detached VOD player cannot clear the light before the next player check',async()=>{
+  const h=contentHarness({privacyAccepted:true,enabled:true},false,false,{paused:true});
+  await h.ready();h.flush();
+  const root=h.body.children.find(el=>'biliglowRoot' in el.dataset);
+  const next=h.replaceVideo();
+  assert.equal(root.style.display,'block');
+  h.mediaEvent(h.video,'emptied');
+  assert.equal(root.style.display,'block','a detached player cannot hide the light');
+  h.videoResize();h.flush();
+  assert.equal(h.counts.paints.at(-1).args[0],next,'the layout after removal picks up the replacement before polling');
+  assert.equal(root.style.display,'block');
+  h.mediaEvent(next,'emptied');
+  assert.equal(root.style.display,'none','the bound player can still reset its own light');
+});
+
+test('pending redraws follow their player across repeated paused live handoffs',async()=>{
+  const h=contentHarness({privacyAccepted:true,enabled:true},false,true,{paused:true});
+  await h.ready();h.flush();
+  let current=h.video;
+  for(const event of ['seeked','pause','loadeddata','playing']){
+    const before=h.counts.draws;
+    h.mediaEvent(current,event);
+    const next=h.replaceVideo();
+    h.windowEvent('popstate');
+    h.mediaEvent(current,'emptied');
+    h.flush();
+    assert.equal(h.counts.draws,before+1,`after ${event}, only the initial paint of the new player is expected`);
+    assert.equal(h.counts.paints.at(-1).args[0],next);
+    h.mediaEvent(next,'seeked');h.flush();
+    assert.equal(h.counts.draws,before+2,'the current player can request another paint');
+    current=next;
+  }
 });
 
 function dragLauncher(h,dx,dy,{id=1,end=true}={}){
