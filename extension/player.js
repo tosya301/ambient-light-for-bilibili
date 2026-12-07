@@ -33,10 +33,11 @@
       // than the viewport. Still require a fixed, top-left, full-height stage;
       // normal players and floating mini players must not acquire a backdrop.
       for(let el=video?.parentElement;el&&el!==document.body;el=el.parentElement){
+        if(getComputedStyle(el).position!=='fixed')continue;
         const r=el.getBoundingClientRect();
         const fillsWidth=r.width>=width-2;
         const withChat=el.id==='fullscreen-container'&&r.width>=160&&r.width<=width+2;
-        if(getComputedStyle(el).position==='fixed'&&Math.abs(r.left)<=2&&Math.abs(r.top)<=2&&r.height>=height-2&&(fillsWidth||withChat))
+        if(Math.abs(r.left)<=2&&Math.abs(r.top)<=2&&r.height>=height-2&&(fillsWidth||withChat))
           return {stage:el,mode:'fullscreen',native:false};
       }
       return {stage:null,mode:'normal',native:false};
@@ -47,8 +48,7 @@
   // Only centered, almost full-size pictures qualify. Larger letterboxing
   // and offset layouts retain the existing fullscreen ambient light.
   function hasNarrowFullscreenGaps(rect,viewport){
-    const valid=box=>box&&['left','top','width','height'].every(key=>Number.isFinite(box[key]))&&box.width>0&&box.height>0;
-    if(!valid(rect)||!valid(viewport))return false;
+    if(!validPicture(rect)||!validPicture(viewport))return false;
     const left=rect.left-viewport.left,top=rect.top-viewport.top;
     const right=viewport.left+viewport.width-rect.left-rect.width;
     const bottom=viewport.top+viewport.height-rect.top-rect.height;
@@ -61,8 +61,7 @@
   // Source movie bars only protect matching top/bottom contain margins.
   // Do not mute side lighting, offset pictures, or a host's custom layout.
   function hasFullscreenLetterboxGaps(rect,viewport){
-    const valid=box=>box&&['left','top','width','height'].every(key=>Number.isFinite(box[key]))&&box.width>0&&box.height>0;
-    if(!valid(rect)||!valid(viewport))return false;
+    if(!validPicture(rect)||!validPicture(viewport))return false;
     const left=rect.left-viewport.left,top=rect.top-viewport.top;
     const right=viewport.left+viewport.width-rect.left-rect.width;
     const bottom=viewport.top+viewport.height-rect.top-rect.height;
@@ -95,6 +94,13 @@
   function localRadius(radius,box){
     const x=radius/box.scaleX,y=radius/box.scaleY;
     return Math.abs(x-y)<1e-8?`${x}px`:`${x}px / ${y}px`;
+  }
+  // CSS inset() uses the local border box; the picture is measured in viewport pixels.
+  function pictureClip(rect,local){
+    const b=local.box,insets=[(rect.top-b.top)/local.scaleY,(b.left+b.width-rect.left-rect.width)/local.scaleX,
+      (b.top+b.height-rect.top-rect.height)/local.scaleY,(rect.left-b.left)/local.scaleX];
+    if(insets.some(value=>!Number.isFinite(value)||value< -1))return null;
+    return `inset(${insets.map(value=>Math.max(0,value)+'px').join(' ')} round ${localRadius(12,local)})`;
   }
   // VOD fullscreen stays square. Live webpage mode keeps the chosen frame
   // around the actual media, while native fullscreen still restores squares.
@@ -160,11 +166,9 @@
       const rect=globalThis.BiliGlow.contentRect(local.box,video.videoWidth,video.videoHeight,local.style.objectFit);
       if(!validPicture(rect))return null;
       if(rounded){
-        const b=local.box,insets=[(rect.top-b.top)/local.scaleY,(b.left+b.width-rect.left-rect.width)/local.scaleX,
-          (b.top+b.height-rect.top-rect.height)/local.scaleY,(rect.left-b.left)/local.scaleX];
-        if(insets.some(value=>!Number.isFinite(value)||value< -1)){clearLivePicture();return null;}
+        const clip=pictureClip(rect,local);
+        if(!clip){clearLivePicture();return null;}
         livePicture=video;
-        const clip=`inset(${insets.map(value=>Math.max(0,value)+'px').join(' ')} round ${localRadius(12,local)})`;
         if(video.style.getPropertyValue('--biliglow-live-picture-clip')!==clip)video.style.setProperty('--biliglow-live-picture-clip',clip);
         if(!video.hasAttribute('data-biliglow-live-picture-rounded'))video.setAttribute('data-biliglow-live-picture-rounded','');
       }
@@ -177,12 +181,12 @@
       // Clipping it composes with the video's independent bar-crop transform.
       if(!next||next===frame||!frame.contains(next)||!video.videoWidth||!video.videoHeight){clearPicture();return null;}
       const rect=cropRect||globalThis.BiliGlow.contentRect(video.getBoundingClientRect(),video.videoWidth,video.videoHeight,getComputedStyle(video).objectFit);
-      const wrap=next.getBoundingClientRect();
-      const insets=[rect.top-wrap.top,wrap.right-rect.left-rect.width,wrap.bottom-rect.top-rect.height,rect.left-wrap.left];
-      if(rect.width<=0||rect.height<=0||wrap.width<=0||wrap.height<=0||insets.some(value=>!Number.isFinite(value)||value< -1)){clearPicture();return null;}
+      const local=localBox(next);
+      const clip=local&&validPicture(rect)&&pictureClip(rect,local);
+      if(!clip){clearPicture();return null;}
       picture=next;
-      picture.style.setProperty('--biliglow-picture-clip',`inset(${insets.map(value=>Math.max(0,value)+'px').join(' ')} round 12px)`);
-      picture.setAttribute('data-biliglow-picture-rounded','');
+      if(picture.style.getPropertyValue('--biliglow-picture-clip')!==clip)picture.style.setProperty('--biliglow-picture-clip',clip);
+      if(!picture.hasAttribute('data-biliglow-picture-rounded'))picture.setAttribute('data-biliglow-picture-rounded','');
       return rect;
     }
     function clear(){clearPicture();clearLivePicture();clearSpace();frame?.removeAttribute('data-biliglow-rounded');frame?.removeAttribute('data-biliglow-native-size');frame=null;shadow.style.display='none';}
@@ -220,6 +224,19 @@
     }
     return {update,clear};
   }
+  // A pooled node can disappear and return before the observer is delivered.
+  // Its new lifetime must start fresh even if all native dimensions match.
+  function forgetRecycledTracks(records,states){
+    for(const record of records){
+      if(record.type==='childList')for(const removed of record.removedNodes||[]){
+        states.delete(removed);
+        if(!removed.children?.length)continue;
+        for(const node of states.keys())if(removed.contains(node))states.delete(node);
+      }
+      if(record.type==='attributes'&&record.attributeName==='class'&&record.oldValue!=null&&
+        !record.oldValue.split(/\s+/).includes('bili-danmaku-x-show'))states.delete(record.target);
+    }
+  }
   // Live messages use separate direct siblings of the video. Keep ordinary
   // text full-width; bound decorative roots and bottom controls to the picture.
   // Only the decorative shade's background is rounded; menus keep overflow.
@@ -249,6 +266,7 @@
         const keys=record.target.matches('.bili-danmaku-x-roll, .bili-danmaku-x-center')?vertical:[...vertical,'transform'];
         return keys.some(name=>(old.get(name)||'')!==record.target.style.getPropertyValue(name).trim());
       };
+      if(records)forgetRecycledTracks(records,trackStates);
       if(!records?.length||records.some(changed))syncTracks();
     }):null;
     const resizeObserver=typeof ResizeObserver==='function'?new ResizeObserver(syncTracks):null;
@@ -282,7 +300,7 @@
             if(Number.isFinite(height)&&height>0&&height<=stage.height){
               const key=[type,top,height,before,stage.height,stage.gap,stage.scaleY].join(':');
               const cached=trackStates.get(node);
-              entries.push({node,type,top,height,before,key,fixed:cached?.key===key?cached.baseline:null});
+              entries.push({node,type,top,height,before,key,fixed:cached?.key===key&&cached.layer===layer?cached.baseline:null});
             }
           }
         }
@@ -348,7 +366,7 @@
           }
           for(const group of ordered){
             for(const entry of group.members){
-              trackStates.set(entry.node,{key:entry.key,baseline:entry.baseline});
+              trackStates.set(entry.node,{key:entry.key,layer,baseline:entry.baseline});
               const values=[`${entry.baseline}px`,`${entry.height}px`];next.add(entry.node);
               trackProperties.forEach((name,i)=>{
                 const property=`--biliglow-live-track-${name}`;
@@ -473,14 +491,17 @@
   // different Y coordinates do not imply mutually exclusive full-width rows.
   // Preserve safe/active tracks and fit only out-of-bounds cached edge rows.
   function fitDanmakuTracks(tracks,height,gap){
+    if(tracks.every(track=>Number.isFinite(track.fixed)))return tracks.map(track=>track.fixed);
     const clamp=track=>Math.max(gap,Math.min(track.top,height-gap-track.height));
     const positions=tracks.map(track=>Number.isFinite(track.fixed)?track.fixed:clamp(track));
     for(const type of new Set(tracks.map(track=>track.type))){
       const ordered=tracks.map((track,index)=>({...track,index})).filter(track=>track.type===type).sort((a,b)=>a.top-b.top);
       const anchors=ordered.filter(track=>Number.isFinite(track.fixed));
+      let anchorIndex=0;
       for(const track of ordered)if(!Number.isFinite(track.fixed)){
-        const lane=anchors.find(anchor=>Math.abs(anchor.top-track.top)<1);
-        if(lane){track.fixed=clamp({...track,top:lane.fixed});positions[track.index]=track.fixed;}
+        while(anchorIndex<anchors.length&&track.top-anchors[anchorIndex].top>=1)anchorIndex++;
+        const lane=anchors[anchorIndex];
+        if(lane&&Math.abs(lane.top-track.top)<1){track.fixed=clamp({...track,top:lane.fixed});positions[track.index]=track.fixed;}
       }
       const nativeGroups=[];
       for(const track of ordered){
@@ -505,9 +526,9 @@
         }
         continue;
       }
-      const settled=ordered.filter(track=>Number.isFinite(track.fixed)||track.top===clamp(track));
-      const pending=ordered.filter(track=>!settled.includes(track)),groups=[];
-      for(const track of pending){
+      const settled=[],groups=[];
+      for(const track of ordered){
+        if(Number.isFinite(track.fixed)||track.top===clamp(track)){settled.push(track);continue;}
         let group=groups[groups.length-1];
         if(!group||track.top-group.native>=1){group={native:track.top,height:0,members:[]};groups.push(group);}
         group.height=Math.max(group.height,track.height);group.members.push(track);
@@ -540,15 +561,25 @@
   function createDanmakuBounds(){
     let layers=new Set(),tracks=new Set();
     const stages=new Map(),trackStates=new Map(),trackProperty='--biliglow-danmaku-track-top';
+    function nativeTop(node,type){
+      return parseFloat(node.style.getPropertyValue(type==='roll'?'--top':'--translateY'));
+    }
+    function lineHeight(node){
+      const style=getComputedStyle(node);
+      return parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.125;
+    }
     const observer=typeof MutationObserver==='function'?new MutationObserver(records=>{
-      // Pools may remove/reinsert or hide/show the same DOM node in one batch.
-      // Its final coordinates can be identical, but this is a new lifetime.
-      for(const record of records){
-        if(record.type==='childList')for(const removed of record.removedNodes||[]){
-          for(const node of trackStates.keys())if(removed===node||removed.contains?.(node))trackStates.delete(node);
-        }
-        if(record.type==='attributes'&&record.attributeName==='class'&&record.oldValue!=null&&
-          !record.oldValue.split(/\s+/).includes('bili-danmaku-x-show'))trackStates.delete(record.target);
+      forgetRecycledTracks(records,trackStates);
+      // Native horizontal animation and our position writes touch individual
+      // messages. Verify their vertical inputs before measuring every sibling.
+      if(records.length&&records.every(record=>record.type==='attributes'&&record.attributeName==='style')){
+        const changed=new Set(records.map(record=>record.target));
+        const stable=node=>{
+          const state=trackStates.get(node);
+          return state&&node.style.getPropertyValue(trackProperty)===state.value&&
+            nativeTop(node,state.type)===state.native&&lineHeight(node)===state.height;
+        };
+        if([...changed].every(stable))return;
       }
       syncTracks();
     }):null;
@@ -561,17 +592,19 @@
         for(const node of nodes){
           const type=node.classList.contains('bili-danmaku-x-roll')?'roll':node.classList.contains('bili-danmaku-x-center')?'center':null;
           if(!type)continue;
-          const top=parseFloat(node.style.getPropertyValue(type==='roll'?'--top':'--translateY'));
-          const style=getComputedStyle(node),height=parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.125;
+          const top=nativeTop(node,type),height=lineHeight(node);
           if(Number.isFinite(top)&&Number.isFinite(height)&&height>0&&height+stage.gap*2<=stage.height){
-            const key=[type,top,height,stage.height,stage.gap].join(':'),cached=trackStates.get(node);
-            entries.push({node,type,top,height,key,fixed:cached?.key===key&&cached.layer===layer?cached.top:null});
+            const cached=trackStates.get(node);
+            const same=cached&&cached.layer===layer&&cached.type===type&&cached.native===top&&cached.height===height&&
+              cached.stageHeight===stage.height&&cached.gap===stage.gap;
+            entries.push({node,type,top,height,fixed:same?cached.top:null});
           }
         }
         const positions=fitDanmakuTracks(entries,stage.height,stage.gap);
         entries.forEach((entry,index)=>{
           const value=`${positions[index]}px`;next.add(entry.node);
-          trackStates.set(entry.node,{key:entry.key,layer,top:positions[index]});
+          if(entry.fixed===null)trackStates.set(entry.node,{layer,top:positions[index],type:entry.type,native:entry.top,
+            height:entry.height,stageHeight:stage.height,gap:stage.gap,value});
           if(entry.node.style.getPropertyValue(trackProperty)!==value)entry.node.style.setProperty(trackProperty,value);
         });
       }
@@ -586,7 +619,7 @@
     function update(video,settings,kind,mode,rect){
       const area=settings.enabled&&kind==='video'&&video?.isConnected&&video.videoWidth>0&&video.videoHeight>0
         ?video.closest('.bpx-player-video-area'):null;
-      if(!area||!rect||!['left','top','width','height'].every(key=>Number.isFinite(rect[key]))||rect.width<=0||rect.height<=0){clear();return null;}
+      if(!area||!validPicture(rect)){clear();return null;}
       const next=new Set(area.querySelectorAll('.bpx-player-render-dm-wrap'));
       let changed=next.size!==layers.size;
       for(const layer of layers)if(!next.has(layer)){restore(layer);stages.delete(layer);changed=true;}
@@ -594,20 +627,9 @@
       layers=next;
       if(changed){observer?.disconnect();for(const layer of layers)observer?.observe(layer,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style'],attributeOldValue:true});}
       if(!layers.size){syncTracks();return null;}
-      const box=area.getBoundingClientRect();
-      if(box.width<=0||box.height<=0){clear();return null;}
-      // offsetHeight rounds fractional CSS pixels: treating that rounding as
-      // a transform can expand danmaku beyond the picture by a whole pixel.
-      // Use the computed border box to recover real ancestor scale/zoom.
-      const style=getComputedStyle(area),number=property=>parseFloat(style[property])||0;
-      function localSize(dimension,sides,fallback){
-        const size=parseFloat(style[dimension]);
-        if(!Number.isFinite(size)||size<=0)return fallback;
-        return size+(style.boxSizing==='border-box'?0:sides.reduce((sum,side)=>sum+number(`padding${side}`)+number(`border${side}Width`),0));
-      }
-      const localWidth=localSize('width',['Left','Right'],area.offsetWidth||box.width);
-      const localHeight=localSize('height',['Top','Bottom'],area.offsetHeight||box.height);
-      const scaleX=box.width/localWidth,scaleY=box.height/localHeight;
+      const local=localBox(area);
+      if(!local){clear();return null;}
+      const {box,scaleX,scaleY}=local;
       const originLeft=box.left+(area.clientLeft||0)*scaleX,originTop=box.top+(area.clientTop||0)*scaleY;
       const portrait=video.videoHeight>video.videoWidth;
       const left=portrait?originLeft:Math.max(originLeft,rect.left),top=Math.max(originTop,rect.top);

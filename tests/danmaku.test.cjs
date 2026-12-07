@@ -696,3 +696,51 @@ test('moving a cached node into a new renderer starts a fresh allocation',()=>{
   const replacement=h.makeRoot();h.root.remove();h.area.append(replacement);replacement.querySelector('.bpx-player-row-dm-wrap').append(first);
   h.update();assertTrack(first,490);assert.equal(last.style.getPropertyValue(trackProperty),'');
 });
+
+test('horizontal style changes measure only the affected ordinary lines and recover lost fitted positions',()=>{
+  const h=fixture(),rows=Array.from({length:96},(_,i)=>h.makeTrack('roll',i*4));
+  h.update();
+  const read=h.context.getComputedStyle;let reads=0;
+  h.context.getComputedStyle=node=>{reads++;return read(node);};
+  const first=rows[0],record={type:'attributes',attributeName:'style',target:first};
+  for(let i=0;i<8;i++)first.style.setProperty('--translateX',i+'px');
+  h.mutations(Array(8).fill(record));
+  assert.equal(reads,1,'one computed line height suffices for repeated changes to the same row');
+  first.style.removeProperty(trackProperty);h.mutations([record]);assertTrack(first,12);
+  first.style.setProperty('--top','248px');h.mutations([record]);assertTrack(first,248);
+  first.computedStyles.lineHeight='300px';h.mutations([record]);
+  assert.ok(parseFloat(first.style.getPropertyValue(trackProperty))+300<=540-12);
+});
+
+test('fitted lanes remain bounded and active anchors stay fixed as message density changes',()=>{
+  const fit=fixture().context.BiliGlowPlayer.fitDanmakuTracks;
+  let seed=0x1049F;
+  const random=max=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%max;};
+  for(let trial=0;trial<256;trial++){
+    const gap=2+random(12),height=2*gap+24+random(540);
+    const make=()=>({type:random(2)?'roll':'center',height:1+random(height-2*gap),top:(random(height*4)-height)/2});
+    const tracks=Array.from({length:1+random(48)},make);
+    const initial=fit(tracks,height,gap);
+    const next=tracks.map((track,i)=>({...track,fixed:random(3)?initial[i]:null})).concat(Array.from({length:random(8)},make));
+    const all=Array.from(fit(next,height,gap));
+    next.forEach((track,i)=>{
+      assert.ok(all[i]>=gap&&all[i]+track.height<=height-gap,`trial ${trial}, row ${i}`);
+      if(Number.isFinite(track.fixed))assert.equal(all[i],track.fixed);
+    });
+    for(const type of ['roll','center']){
+      assert.deepEqual(Array.from(fit(next.filter(t=>t.type===type),height,gap)),all.filter((_top,i)=>next[i].type===type));
+    }
+  }
+});
+
+test('VOD picture clip and shadow agree under nonuniform ancestor scale',()=>{
+  const h=fixture();
+  h.context.document.createElement=()=>({dataset:{},style:{},setAttribute(){}});
+  const effect=h.context.BiliGlowPlayer.createFrame({append(){}});
+  h.wrap.box=rect(40,30,960,450);h.wrap.computedStyles={width:'480px',height:'300px',boxSizing:'border-box'};
+  const crop=rect(160,45,720,420),update=()=>effect.update(h.video,{...h.settings,frameShadow:35},'video','normal',{left:0,top:0},()=>crop);
+  assert.equal(update().rect,crop);
+  assert.equal(h.wrap.style.getPropertyValue('--biliglow-picture-clip'),'inset(10px 60px 10px 60px round 6px / 8px)');
+  const writes=h.wrap.writes;update();assert.equal(h.wrap.writes,writes,'identical clip geometry is not written twice');
+  effect.clear();assert.equal(h.wrap.style.getPropertyValue('--biliglow-picture-clip'),'');
+});

@@ -501,3 +501,23 @@ test('live bounds clear on disabled, disconnected, unsupported nesting and inval
     for(const layer of h.layers)assertCleared(layer,h.native);
   }
 });
+
+test('same-batch recycling and renderer changes start a new live message lifetime',()=>{
+  for(const release of ['remove','hide','container','renderer']){
+    const h=fixture(),line=h.makeTrack('roll',710),peer=h.makeTrack('roll',740);
+    h.trackContainer.append(line,peer);h.update();assert.ok(trackTop(line)<710);
+    peer.remove();
+    if(release==='hide'){
+      const hidden=line.className.replace(' bili-danmaku-x-show','');
+      h.mutations([{type:'attributes',attributeName:'class',target:line,oldValue:hidden}]);
+    }else if(release==='renderer'){
+      const next=h.makeLayer('','web-player-danmaku');
+      h.layers[0].remove();h.area.append(next);next.append(h.trackContainer);h.update();
+    }else{
+      const parent=release==='remove'?h.trackContainer:h.layers[0],node=release==='remove'?line:h.trackContainer;
+      node.remove();parent.append(node);
+      h.mutations([{type:'childList',target:parent,removedNodes:[node,peer],addedNodes:[node]}]);
+    }
+    near(trackTop(line),710,release);
+  }
+});
