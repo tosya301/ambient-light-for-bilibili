@@ -50,11 +50,12 @@ test('only desktop room URLs and existing playback routes are enabled',()=>{
   assert.equal(P.pageKind(new URL('https://example.com/video/a')),null);
 });
 test('localized Bilibili video and bangumi players use the normal VOD lifecycle',()=>{
-  for(const path of ['/zh-Hans/video/BV1iJ411478t/?p=2','/zh-Hans/bangumi/play/ss1733']){
+  for(const language of ['zh-Hans','zh-Hant','en'])for(const route of ['/video/BV1iJ411478t/?p=2','/bangumi/play/ss1733']){
+    const path='/'+language+route;
     assert.equal(P.pageKind(new URL('https://www.bilibili.com'+path)),'video');
     assert.equal(P.pageKind(new URL('https://live.bilibili.com'+path)),null);
   }
-  for(const path of ['/zh-Hans/','/zh-Hans/bangumi/','/zh-Hans/video-list/']){
+  for(const path of ['/zh-Hans/','/zh-Hans/bangumi/','/zh-Hans/video-list/','/en/','/topic/video/foo']){
     assert.equal(P.pageKind(new URL('https://www.bilibili.com'+path)),null);
   }
 });

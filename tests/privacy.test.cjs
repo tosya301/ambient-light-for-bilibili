@@ -866,6 +866,33 @@ test('background polls skip player discovery and resume immediately on the curre
   assert.equal(h.frames.size,1);
 });
 
+test('consent, visibility and replacement preserve one foreground render loop across ordered transitions',async()=>{
+  const actions=['grant','revoke','toggle','visibility','replace','tick'];
+  for(const first of actions)for(const second of actions)for(const third of actions){
+    const settings={privacyAccepted:true,enabled:true};
+    const h=contentHarness(settings);await h.ready();h.flush();
+    let current=h.video;
+    for(const action of [first,second,third]){
+      const before=h.counts.draws;
+      if(action==='grant'||action==='revoke'||action==='toggle'){
+        if(action==='toggle')settings.enabled=!settings.enabled;
+        else settings.privacyAccepted=action==='grant';
+        h.change(settings);
+      }else if(action==='visibility'){
+        h.context.document.hidden=!h.context.document.hidden;h.documentEvent('visibilitychange');
+      }else if(action==='replace'){
+        current=h.replaceVideo();h.reconcile();
+      }else h.frame(2000);
+      h.flush();
+      const running=settings.privacyAccepted&&settings.enabled&&!h.context.document.hidden;
+      const label=[first,second,third,action].join('/');
+      assert.equal(h.frames.size,running?1:0,label);
+      if(running)assert.equal(h.counts.paints.at(-1).args[0],current,label);
+      else assert.equal(h.counts.draws,before,label);
+    }
+  }
+});
+
 test('inactive polling preserves a cleared canvas and still notices SPA navigation',async()=>{
   const h=contentHarness({privacyAccepted:true,enabled:false});await h.ready();h.flush();
   const root=h.body.children.find(el=>'biliglowRoot' in el.dataset),canvas=root.shadowRoot.children[0];
