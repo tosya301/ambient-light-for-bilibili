@@ -66,12 +66,16 @@ function manifestForBrowser(source, browser) {
   return manifest;
 }
 
+// Precompute the eight polynomial steps for each possible input byte.
+const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
+  let value = byte;
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+  return value;
+});
+
 function crc32(bytes) {
   let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-  }
+  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -146,21 +150,36 @@ function packageExtension({ repoRoot = path.resolve(__dirname, '..'), outputRoot
     if (fs.existsSync(destination)) throw new Error(`Refusing to overwrite existing output: ${destination}. Choose a fresh --out-dir.`);
   }
   fs.mkdirSync(outputRoot, { recursive: true });
-  const reports = [];
-  for (const pkg of packages) {
-    fs.mkdirSync(pkg.directory);
-    for (const [name, bytes] of pkg.entries) {
-      const filename = path.join(pkg.directory, name);
-      fs.mkdirSync(path.dirname(filename), { recursive: true });
-      fs.writeFileSync(filename, bytes, { flag: 'wx' });
+  const created = [];
+  function writeArchive(archive, entries) {
+    const bytes = zip(entries);
+    const fd = fs.openSync(archive, 'wx');
+    created.push(archive);
+    try {
+      fs.writeFileSync(fd, bytes);
+    } finally {
+      fs.closeSync(fd);
     }
-    const archiveBytes = zip(pkg.entries);
-    fs.writeFileSync(pkg.archive, archiveBytes, { flag: 'wx' });
-    reports.push({ browser: pkg.browser, directory: pkg.directory, archive: pkg.archive, files: pkg.entries.map(([name]) => name).sort(), sha256: crypto.createHash('sha256').update(archiveBytes).digest('hex') });
+    return { archive, files: entries.map(([name]) => name).sort(), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
   }
-  const sourceBytes = zip(sourceEntries);
-  fs.writeFileSync(sourceArchive, sourceBytes, { flag: 'wx' });
-  return { version: sourceManifest.version, packages: reports, source: { archive: sourceArchive, files: sourceEntries.map(([name]) => name).sort(), sha256: crypto.createHash('sha256').update(sourceBytes).digest('hex') } };
+  try {
+    const reports = [];
+    for (const pkg of packages) {
+      fs.mkdirSync(pkg.directory);
+      created.push(pkg.directory);
+      for (const [name, bytes] of pkg.entries) {
+        const filename = path.join(pkg.directory, name);
+        fs.mkdirSync(path.dirname(filename), { recursive: true });
+        fs.writeFileSync(filename, bytes, { flag: 'wx' });
+      }
+      reports.push({ browser: pkg.browser, directory: pkg.directory, ...writeArchive(pkg.archive, pkg.entries) });
+    }
+    return { version: sourceManifest.version, packages: reports, source: writeArchive(sourceArchive, sourceEntries) };
+  } catch (error) {
+    // Roll back only destinations exclusively created by this invocation.
+    for (const filename of created.reverse()) fs.rmSync(filename, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 if (require.main === module) {

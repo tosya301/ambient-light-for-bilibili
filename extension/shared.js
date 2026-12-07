@@ -1,7 +1,8 @@
 /* Shared by the isolated content script, popup and local demo. No remote code. */
 (() => {
   'use strict';
-  const defaults = Object.freeze({privacyAccepted:false, enabled:true, hideLauncher:false, glassControls:false, clearBackground:false, roundedCorners:false, frameShadow:0, strength:80, spread:100, blur:72, saturation:130, smoothing:65, fps:24, dark:true, removeHorizontalBars:false, removeVerticalBars:false, detectColoredBars:false, fillRemovedBars:false});
+  const preferences = Object.freeze({enabled:true, hideLauncher:false, glassControls:false, clearBackground:false, roundedCorners:false, frameShadow:0, strength:80, spread:100, blur:72, saturation:130, smoothing:65, fps:24, dark:true, removeHorizontalBars:false, removeVerticalBars:false, detectColoredBars:false, fillRemovedBars:false});
+  const defaults = Object.freeze({privacyAccepted:false,...preferences});
   const ranges = Object.freeze({strength:[0,150], spread:[30,400], blur:[20,140], saturation:[50,200], smoothing:[0,95], fps:[8,30], frameShadow:[0,100]});
   const presets = Object.freeze({
     soft: {strength:55,spread:75,blur:85,saturation:110,smoothing:80,fps:15},
@@ -139,6 +140,13 @@
       </div>
       <footer class="footer"><div class="status" role="status"><i class="dot"></i><span data-status>等待播放器</span></div><div class="foot"><span>本地处理 · <kbd>Alt ⇧ A</kbd></span><button class="reset">${icons.reset}恢复默认</button></div></footer>
     </section>`;
+    const panel=root.querySelector('.panel'),accept=root.querySelector('[data-privacy-accept]');
+    const lightTab=root.querySelector('[data-tab=light]'),enabledState=root.querySelector('[data-enabled-state]');
+    const status=root.querySelector('.status'),statusText=root.querySelector('[data-status]');
+    const presetName=root.querySelector('[data-preset-name]'),presetButtons=root.querySelectorAll('[data-preset]');
+    const controls=Array.from(root.querySelectorAll('[data-setting]'),el=>({
+      el,key:el.dataset.setting,output:el.type==='range'?root.querySelector(`[data-output="${el.dataset.setting}"]`):null
+    }));
     const preview=globalThis.BiliGlowPreview?.create(root.querySelector('.effect-preview'));
     function selectTab(id,focus=false){
       root.querySelectorAll('[data-tab]').forEach(el=>{const active=el.dataset.tab===id;el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1;if(active&&focus)el.focus();});
@@ -159,36 +167,57 @@
     function showError(){setStatus('设置保存失败，请刷新页面后重试',true);}
     function commit(patch){clearTimeout(writeTimer);const merged={...pending,...patch};Object.keys(pending).forEach(k=>delete pending[k]);return storage.set(merged).catch(showError);}
     function render(settings){
+      const previous=revision?current:{};
       current=settings;revision++;
-      root.querySelector('.panel').dataset.enabled=String(isActive(settings));
-      root.querySelector('.panel').dataset.consent=String(settings.privacyAccepted);
-      root.querySelector('[data-privacy-accept]').disabled=!ready;
+      panel.dataset.enabled=String(isActive(settings));
+      panel.dataset.consent=String(settings.privacyAccepted);
+      accept.disabled=!ready;
       setStatus(latestStatus.text,latestStatus.error);
-      preview?.setVisible(settings.privacyAccepted&&root.querySelector('[data-tab=light]').getAttribute('aria-selected')==='true');
-      root.querySelector('[data-enabled-state]').textContent=settings.enabled?'已开启':'已关闭';
+      preview?.setVisible(settings.privacyAccepted&&lightTab.getAttribute('aria-selected')==='true');
+      if(previous.enabled!==settings.enabled)enabledState.textContent=settings.enabled?'已开启':'已关闭';
       preview?.update({...settings,enabled:isActive(settings)});
-      root.querySelectorAll('[data-setting]').forEach(el=>{const k=el.dataset.setting;if(el.type==='checkbox')el.checked=settings[k];else el.value=settings[k];if(el.type==='range')el.style.setProperty('--fill',`${(settings[k]-ranges[k][0])/(ranges[k][1]-ranges[k][0])*100}%`);});
-      root.querySelectorAll('[data-output]').forEach(el=>{const k=el.dataset.output;el.textContent=settings[k]+root.querySelector(`[data-setting="${k}"]`).dataset.unit;});
-      root.querySelectorAll('[data-preset]').forEach(el=>el.setAttribute('aria-pressed',String(Object.entries(presets[el.dataset.preset]).every(([k,v])=>settings[k]===v))));
-      const selected=root.querySelector('[data-preset][aria-pressed=true]');
-      root.querySelector('[data-preset-name]').textContent=selected?'预设 · '+selected.textContent.trim():'自定义';
+      for(const {el,key,output} of controls){
+        const value=settings[key];
+        if(value===previous[key])continue;
+        if(el.type==='checkbox')el.checked=value;else el.value=value;
+        if(output){
+          const [min,max]=ranges[key];
+          el.style.setProperty('--fill',`${(value-min)/(max-min)*100}%`);
+          output.textContent=value+el.dataset.unit;
+        }
+      }
+      let name='自定义';
+      for(const el of presetButtons){
+        const selected=Object.entries(presets[el.dataset.preset]).every(([k,v])=>settings[k]===v);
+        el.setAttribute('aria-pressed',String(selected));
+        if(selected)name='预设 · '+el.textContent.trim();
+      }
+      if(presetName.textContent!==name)presetName.textContent=name;
     }
     const pending={};
-    root.querySelectorAll('[data-setting]').forEach(el=>{el.addEventListener('input',()=>{
-      const k=el.dataset.setting,value=el.type==='checkbox'?el.checked:Number(el.value);
-      Object.assign(pending,{[k]:value});render({...current,[k]:value});
-      clearTimeout(writeTimer);if(el.type==='range')writeTimer=setTimeout(()=>commit({}),60);else commit({});
-    });el.addEventListener('change',()=>{if(Object.keys(pending).length)commit({});});});
-    root.querySelectorAll('[data-preset]').forEach(el=>el.addEventListener('click',()=>commit(presets[el.dataset.preset])));
-    root.querySelector('.reset').addEventListener('click',()=>commit({...defaults,privacyAccepted:current.privacyAccepted}));
-    root.querySelector('[data-privacy-accept]').addEventListener('click',()=>{if(ready)commit({privacyAccepted:true,enabled:true});});
+    for(const {el,key} of controls){
+      el.addEventListener('input',()=>{
+        const value=el.type==='checkbox'?el.checked:Number(el.value);
+        pending[key]=value;render({...current,[key]:value});
+        clearTimeout(writeTimer);if(el.type==='range')writeTimer=setTimeout(()=>commit({}),60);else commit({});
+      });
+      el.addEventListener('change',()=>{if(Object.keys(pending).length)commit({});});
+    }
+    presetButtons.forEach(el=>el.addEventListener('click',()=>commit(presets[el.dataset.preset])));
+    root.querySelector('.reset').addEventListener('click',()=>commit(preferences));
+    accept.addEventListener('click',()=>{if(ready)commit({privacyAccepted:true,enabled:true});});
     root.querySelector('[data-privacy-revoke]').addEventListener('click',()=>{render({...current,privacyAccepted:false});commit({privacyAccepted:false});root.querySelector('.privacy-gate').focus();});
     root.querySelector('.close')?.addEventListener('click',onClose);
-    function setStatus(text,error=false){latestStatus={text,error};root.querySelector('[data-status]').textContent=!current.privacyAccepted&&!error?'尚未开启 · 请先确认本地处理说明':text;root.querySelector('.status').dataset.error=String(error);}
+    function setStatus(text,error=false){
+      latestStatus={text,error};
+      const message=!current.privacyAccepted&&!error?'尚未开启 · 请先确认本地处理说明':text;
+      if(statusText.textContent!==message)statusText.textContent=message;
+      status.dataset.error=String(error);
+    }
     function setBarStatus(text){root.querySelector('[data-bar-status]').textContent=text;}
     render(current);const initialRevision=revision;
-    storage.get().then(settings=>{ready=true;if(revision===initialRevision)render(settings);else root.querySelector('[data-privacy-accept]').disabled=false;}).catch(showError);
-    const unsubscribe=storage.subscribe(render);
+    storage.get().then(settings=>{ready=true;if(revision===initialRevision)render(settings);else accept.disabled=false;}).catch(showError);
+    const unsubscribe=storage.subscribe(settings=>render({...settings,...pending}));
     return {setStatus,setBarStatus,focus(){root.querySelector(current.privacyAccepted?'#enabled':'.privacy-gate').focus();},flush(){if(Object.keys(pending).length)commit({});},destroy(){preview?.destroy();clearTimeout(writeTimer);if(Object.keys(pending).length)commit({});unsubscribe();}};
   }
   globalThis.BiliGlow=Object.freeze({defaults,ranges,presets,sanitize,isActive,contentRect,blendAlpha,glowGeometry,clearBackgroundPlan,storage,mark,css,mountPanel});

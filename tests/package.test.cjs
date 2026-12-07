@@ -30,7 +30,14 @@ function unzipStored(filename) {
     assert.ok(!entries.has(name), 'no duplicate entries');
     assert.ok(!name.startsWith('/') && !name.split('/').includes('..'), 'safe relative names');
     const begin = offset + 30 + nameLength + extraLength;
-    entries.set(name, bytes.subarray(begin, begin + length));
+    const content = bytes.subarray(begin, begin + length);
+    let checksum = 0xffffffff;
+    for (const byte of content) {
+      checksum ^= byte;
+      for (let bit = 0; bit < 8; bit++) checksum = (checksum >>> 1) ^ ((checksum & 1) ? 0xedb88320 : 0);
+    }
+    assert.equal(bytes.readUInt32LE(offset + 14), (checksum ^ 0xffffffff) >>> 0, 'CRC-32 for ' + name);
+    entries.set(name, content);
     offset = begin + length;
   }
   const directoryOffset = offset;
@@ -128,4 +135,30 @@ test('packaging refuses existing destinations and unsafe sources without deletin
   fs.symlinkSync(path.join(repoRoot, 'extension/background.js'), target);
   assert.throws(() => packageExtension({ repoRoot: source, outputRoot: path.join(root, 'symlink') }), /Not a regular file/);
   assert.equal(fs.existsSync(path.join(root, 'symlink')), false);
+});
+
+test('failure at any archive leaves the output retryable and preserves unrelated files', t => {
+  const { root, source } = fixture(t);
+  for (const target of [1, 2, 3]) {
+    const outputRoot = path.join(root, 'interrupted-' + target);
+    fs.mkdirSync(outputRoot);
+    fs.writeFileSync(path.join(outputRoot, 'existing.txt'), 'keep');
+    const write = fs.writeFileSync;
+    let archives = 0;
+    try {
+      fs.writeFileSync = function(filename, bytes, options) {
+        if ((typeof filename === 'number' || filename.endsWith('.zip')) && ++archives === target) {
+          write.call(fs, filename, bytes.subarray(0, 1), options);
+          throw new Error('simulated disk error');
+        }
+        return write.call(fs, filename, bytes, options);
+      };
+      assert.throws(() => packageExtension({ repoRoot: source, outputRoot }), /simulated disk error/);
+    } finally {
+      fs.writeFileSync = write;
+    }
+    assert.deepEqual(fs.readdirSync(outputRoot), ['existing.txt']);
+    assert.equal(fs.readFileSync(path.join(outputRoot, 'existing.txt'), 'utf8'), 'keep');
+    assert.equal(packageExtension({ repoRoot: source, outputRoot }).packages.length, 2);
+  }
 });

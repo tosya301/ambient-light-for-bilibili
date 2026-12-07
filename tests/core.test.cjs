@@ -226,3 +226,59 @@ test('glass preference synchronizes between extension contexts and survives relo
     assert.equal(stored.privacyAccepted,false,'the appearance toggle cannot grant consent');
   }finally{unsubscribe();}
 });
+
+test('shortcut bursts apply every toggle in order and recheck consent before each one',async()=>{
+  let command,stored,writes,revokeAfter=Infinity;
+  const context=vm.createContext({chrome:{commands:{onCommand:{addListener(fn){command=fn;}}},storage:{local:{
+    async get(){return {...stored};},
+    async set(patch){Object.assign(stored,patch);if(++writes===revokeAfter)stored.privacyAccepted=false;}
+  }}}});
+  vm.runInContext(fs.readFileSync(__dirname+'/../extension/background.js','utf8'),context);
+  for(const enabled of [false,true])for(let count=1;count<=12;count++){
+    writes=0;stored={enabled,privacyAccepted:true};
+    await Promise.all(Array.from({length:count},()=>command('toggle-ambient')));
+    assert.equal(stored.enabled,count%2?!enabled:enabled);
+    assert.equal(writes,count);
+  }
+  revokeAfter=1;writes=0;stored={enabled:true,privacyAccepted:true};
+  await Promise.all([command('toggle-ambient'),command('toggle-ambient')]);
+  assert.equal(writes,1);assert.equal(stored.enabled,false);assert.equal(stored.privacyAccepted,false);
+});
+
+test('ordinary panel edits preserve a newer consent choice and an in-progress local slider edit',async()=>{
+  // Delay delivery to the open panel independently from the stored value, as with two tabs.
+  let notify;
+  const stored={privacyAccepted:true,spread:130,blur:50};
+  const writes=[];
+  const context=vm.createContext({setTimeout,clearTimeout,chrome:{storage:{
+    local:{async get(){return {...stored};},async set(patch){writes.push({...patch});Object.assign(stored,patch);}},
+    onChanged:{addListener(fn){notify=fn;},removeListener(){}}
+  }}});
+  vm.runInContext(fs.readFileSync(__dirname+'/../extension/shared.js','utf8'),context);
+  const nodes=new Map();
+  function element(selector){
+    if(!nodes.has(selector))nodes.set(selector,{dataset:{},style:{setProperty(){}},handlers:{},
+      getAttribute(){return 'false';},setAttribute(){},addEventListener(type,fn){this.handlers[type]=fn;}});
+    return nodes.get(selector);
+  }
+  const slider=element('[data-setting="spread"]');
+  Object.assign(slider,{type:'range',dataset:{setting:'spread',unit:'%'}});
+  const output=element('[data-output="spread"]');output.dataset.output='spread';
+  const root={querySelector:element,querySelectorAll(selector){
+    if(selector==='[data-setting]')return [slider];
+    if(selector==='[data-output]')return [output];
+    return [];
+  }};
+  const panel=context.BiliGlow.mountPanel(root);
+  try{
+    await new Promise(setImmediate);
+    slider.value='299';slider.handlers.input();
+    stored.blur=34;notify({blur:{newValue:34}},'local');await new Promise(setImmediate);
+    assert.equal(Number(slider.value),299);assert.equal(output.textContent,'299%');
+    stored.privacyAccepted=false; // The other tab has revoked, but its event hasn't reached this panel yet.
+    element('.reset').handlers.click();
+    assert.equal(stored.privacyAccepted,false);
+    assert.equal(Object.hasOwn(writes.at(-1),'privacyAccepted'),false);
+    assert.equal(stored.spread,B.defaults.spread);assert.equal(stored.blur,B.defaults.blur);
+  }finally{panel.destroy();}
+});
