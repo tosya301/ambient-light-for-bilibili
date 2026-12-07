@@ -1,0 +1,38 @@
+{
+  "version": "0.5.10",
+  "baseline": "5d5c4d3",
+  "node_tests": {
+    "passed": 250,
+    "failed": 0,
+    "skipped": 0
+  },
+  "checks": [
+    "Runtime and panel version, browser manifests and package.json agree.",
+    "Runtime entries and file lists match the previous validated build except for the version bump.",
+    "Each ZIP passes CRC verification. Runtime files match the unpacked install directories.",
+    "Rebuilding from the matching source ZIP reproduces all three archives byte for byte."
+  ],
+  "archives": [
+    {
+      "platform": "chromium",
+      "name": "Ambient-light-for-Bilibili-0.5.10-chromium.zip",
+      "bytes": 216868,
+      "sha256": "78b3ad1ae8322dda95a387e38242e86f053a909a5e923f21fefa0c6780a29b77",
+      "entries": 18
+    },
+    {
+      "platform": "firefox",
+      "name": "Ambient-light-for-Bilibili-0.5.10-firefox.zip",
+      "bytes": 227351,
+      "sha256": "37f625b12e93556947af7aa773de5a439820400d3c397e3fd496d25860d7a4d6",
+      "entries": 19
+    },
+    {
+      "platform": "source",
+      "name": "Ambient-light-for-Bilibili-0.5.10-source.zip",
+      "bytes": 238669,
+      "sha256": "5290b76d5df3eb2eda3dd06848eb6fde5b040c6f30a1168e545c523759d0d0ca",
+      "entries": 22
+    }
+  ]
+}

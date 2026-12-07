@@ -1,10 +1,22 @@
 # Ambient light for Bilibili
 
-为 Bilibili 桌面播放页添加随视频变化的氛围光。当前源码版本 **0.5.9（GitHub 最新正式版）**。GitHub 下载与商店审核状态见下方；商店安装版本受各渠道审核进度影响。Manifest V3，原生 JavaScript，无第三方构建或运行时依赖。
+为 Bilibili 桌面播放页添加随视频变化的氛围光。当前源码版本 **0.5.10**。GitHub 下载见下方，各商店版本以商店页面为准。Manifest V3，原生 JavaScript，无第三方构建或运行时依赖。
 
 ![扩展图标](extension/icons/128.png)
 
-## 0.5.9：评论区透明与标签显示修复（正式版）
+## 0.5.10 · 播放器切换、弹幕与宽屏去边优化
+
+- 切换视频后，旧播放器的事件不会再清空光效或触发多余绘制。支持简体中文、繁体中文和英文路径下的视频与番剧。
+- 减少密集弹幕移动、评论区滚动和黑边检测的重复计算。修复播放器缩放时宽屏去边偏移，以及直播弹幕复用旧轨道的问题。
+- 在多个标签页使用设置时，恢复默认偏好会保留最近的同意选择。修复了清晰背景预览隐藏后重新打开时可能不显示的问题。
+
+[GitHub Release](https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.10)
+
+- **Chrome / Edge**：下载并解压，在扩展管理页打开开发者模式，选择「加载已解压的扩展」，然后刷新 B 站页面。[Chromium 包](https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-chromium.zip)
+- **Firefox 桌面版 140+**：下载并解压，在 `about:debugging#/runtime/this-firefox` 选择「临时载入附加组件」，再选择解压目录内的 `manifest.json`。这是未签名的临时包，完全退出并重启 Firefox 后需要重新载入。[Firefox 包](https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-firefox.zip)
+- **匹配源码**：解压后依照 `BUILDING.txt` 离线构建两个浏览器包。[源码包](https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-source.zip)
+
+## 0.5.9：评论区透明与标签显示修复（历史正式版）
 
 修复折叠回复“共 N 条回复，点击查看”的不透明底条。“UP主觉得很赞”等评论标签改为透明背景，文字颜色、字号和对齐与日期一致，避免在绚彩背景上出现突兀的色块；空标签占位保持不可见。展开楼中楼或翻页时，加载遮罩保持透明，并暂时隐藏旧回复以避免文字重叠。
 
@@ -150,9 +162,9 @@
 
 ## Firefox 提前体验
 
-使用 **Firefox 桌面版 140 或更高版本**。下载 [Firefox 0.5.9 专用体验包](https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.9/Ambient-light-for-Bilibili-0.5.9-firefox.zip)，包含评论区透明与标签显示修复，并保留此前弹幕稳定性、清晰全屏背景等功能，无需自行构建。评论回归已在 Chrome 与 Firefox 中通过；Firefox 真实站点及签名安装／升级未单独实测。
+使用 **Firefox 桌面版 140 或更高版本**。[下载 0.5.10 未签名临时体验包](https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-firefox.zip)
 
-1. 解压 `Ambient-light-for-Bilibili-0.5.9-firefox.zip`。
+1. 解压 `Ambient-light-for-Bilibili-0.5.10-firefox.zip`。
 2. 在 Firefox 地址栏打开 `about:debugging#/runtime/this-firefox`。
 3. 点击「临时载入附加组件」，选择解压目录内的 `manifest.json`。
 4. 刷新 Bilibili 播放页面，从小电视按钮或工具栏扩展图标打开设置并开启氛围光。
@@ -250,7 +262,7 @@
 
 ## 安装与使用
 
-下载 [GitHub 0.5.9](https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.9) 的 `Ambient-light-for-Bilibili-0.5.9-chromium.zip`，解压后本地加载，包含本次评论区修复并保留既有光效、弹幕、播放模式和外观设置。各商店的当前可用版本见 [Chrome Web Store](https://chromewebstore.google.com/detail/ambient-light-for-bilibil/inmkpmcmgnhbljonlgacogfbffdcckjj)、[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/fhdfccdfkecapkgldeifoplbjoccnjak) 和上方的商店状态记录。
+本地安装可直接使用 [0.5.10 Chromium 包](https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-chromium.zip)。各商店的当前可用版本见 [Chrome Web Store](https://chromewebstore.google.com/detail/ambient-light-for-bilibil/inmkpmcmgnhbljonlgacogfbffdcckjj)、[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/fhdfccdfkecapkgldeifoplbjoccnjak) 和上方的商店状态记录。
 
 Chromium 本地安装：下载本仓库，在浏览器扩展管理页打开开发者模式，选择“加载已解压的扩展”，加载 **extension** 文件夹，然后刷新 Bilibili 播放页面。Firefox 请下载上方的专用体验包，按「Firefox 提前体验」步骤临时加载。
 
@@ -258,7 +270,7 @@ Chromium 本地安装：下载本仓库，在浏览器扩展管理页打开开�
 
 ## 支持范围与限制
 
-面向桌面端 `www.bilibili.com/video/`、`www.bilibili.com/bangumi/play/`；0.5.3.3 增加 `www.bilibili.com/list/watchlater/` 详情播放页。直播支持 `live.bilibili.com/数字房间号` 与 `live.bilibili.com/blanc/数字房间号`；不支持移动端或第三方嵌入播放器。Bilibili 页面更新或其他主题扩展可能影响显示。
+支持桌面端普通视频 `/video/` 和番剧 `/bangumi/play/`，包括使用 `/zh-Hans/`、`/zh-Hant/`、`/en/` 前缀的页面。稍后再看支持 `/list/watchlater/` 详情播放页。直播支持 `live.bilibili.com/数字房间号` 与 `live.bilibili.com/blanc/数字房间号`；不支持移动端或第三方嵌入播放器。Bilibili 页面更新或其他主题扩展可能影响显示。
 
 去边仅在 Bilibili 宽屏模式启用，不在网页全屏或原生全屏裁切视频。全屏黑边保护只决定外侧是否投光，仍保留完整原画；复杂字幕、暗场或无法读取像素时可能保留光效。清晰全屏背景仅用于普通点播模式，背景采样最长边最高 1920 像素，主视频画质不变。不修改视频地址，不绕过受保护媒体或访问限制。
 
