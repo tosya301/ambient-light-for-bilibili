@@ -49,6 +49,15 @@ test('only desktop room URLs and existing playback routes are enabled',()=>{
   assert.equal(P.pageKind(new URL('https://www.bilibili.com/bangumi/play/ep1')),'video');
   assert.equal(P.pageKind(new URL('https://example.com/video/a')),null);
 });
+test('localized Bilibili video and bangumi players use the normal VOD lifecycle',()=>{
+  for(const path of ['/zh-Hans/video/BV1iJ411478t/?p=2','/zh-Hans/bangumi/play/ss1733']){
+    assert.equal(P.pageKind(new URL('https://www.bilibili.com'+path)),'video');
+    assert.equal(P.pageKind(new URL('https://live.bilibili.com'+path)),null);
+  }
+  for(const path of ['/zh-Hans/','/zh-Hans/bangumi/','/zh-Hans/video-list/']){
+    assert.equal(P.pageKind(new URL('https://www.bilibili.com'+path)),null);
+  }
+});
 test('blanc room routes use the live adapter with trailing slash, query and hash',()=>{
   for(const path of ['/blanc/1','/blanc/25034104','/blanc/25034104/']){
     for(const suffix of ['', '?broadcast_type=0', '?from=search#chat']){
