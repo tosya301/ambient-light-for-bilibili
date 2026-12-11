@@ -12,16 +12,22 @@
   function selectVideo(scope,kind) {
     // Live pages also contain gift/preview videos outside the main player.
     const candidates=scope.querySelectorAll(kind==='live'?'#live-player video':'video');
-    let best=null,area=0;
+    let best=null,priority=-1,area=0;
     for(const candidate of candidates){
       const r=candidate.getBoundingClientRect(),a=r.width*r.height;
-      if(a<=area||r.width<160||r.height<90)continue;
+      if(r.width<160||r.height<90)continue;
+      // Never chase a recommendation preview while the actual player scrolls
+      // out of view. During a handoff, prefer the visible, ready peer.
+      const main=kind==='video'&&candidate.closest('.bpx-player-container');
+      const inView=r.left<innerWidth&&r.top<innerHeight&&r.left+r.width>0&&r.top+r.height>0;
+      const rank=(main?4:0)+(inView?2:0)+(candidate.readyState>=2?1:0);
+      if(rank<priority||(rank===priority&&a<=area))continue;
       let hidden=false;
       for(let el=candidate;el;el=el.parentElement){
         const s=getComputedStyle(el);
         if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0){hidden=true;break;}
       }
-      if(!hidden){best=candidate;area=a;}
+      if(!hidden){best=candidate;area=a;priority=rank;}
     }
     return best;
   }
@@ -237,6 +243,53 @@
         !record.oldValue.split(/\s+/).includes('bili-danmaku-x-show'))states.delete(record.target);
     }
   }
+  // Inputs are sorted within one renderer/type. Group by native baseline,
+  // keeping the full extent of images that project above or below live text.
+  function groupLanes(ordered){
+    const groups=[];
+    for(const entry of ordered){
+      let group=groups[groups.length-1];
+      if(!group||entry.top-group.native>=1){
+        group={native:entry.top,before:0,after:0,members:[]};groups.push(group);
+      }
+      const before=entry.before||0;
+      group.before=Math.max(group.before,before);
+      group.after=Math.max(group.after,entry.height-before);
+      group.members.push(entry);
+    }
+    for(const group of groups){
+      group.height=group.before+group.after;
+      group.top=group.native-group.before;
+    }
+    return groups;
+  }
+  // Overlapping native tracks can be horizontally staggered. Never force
+  // them into full-width rows. Live edge rows can be stale after a resize;
+  // those outside the picture still need room for the whole message/emoji.
+  const laneFits=(group,height,gap)=>group.top>=gap&&group.top+group.height<=height-gap;
+  function canPackLanes(groups,height,gap,live=false){
+    let total=groups.length-1,previous=null;
+    for(const group of groups){
+      total+=group.height;
+      if(total>height-2*gap)return false;
+      if(live&&!laneFits(group,height,gap))continue;
+      // Live rows may arrive in alternating waves. A one-pixel separator
+      // must not shift the first wave before the intervening rows arrive.
+      if(previous&&group.top<previous.top+previous.height+(live?1:0))return false;
+      previous=group;
+    }
+    return true;
+  }
+  function packLanes(groups,height,gap){
+    for(let i=0;i<groups.length;i++){
+      const group=groups[i],previous=groups[i-1];
+      group.top=Math.max(gap,Math.min(group.top,height-gap-group.height),previous?previous.top+previous.height+1:gap);
+    }
+    for(let i=groups.length-1;i>=0;i--){
+      const group=groups[i],next=groups[i+1];
+      group.top=Math.min(group.top,next?next.top-group.height-1:height-gap-group.height);
+    }
+  }
   // Live messages use separate direct siblings of the video. Keep ordinary
   // text full-width; bound decorative roots and bottom controls to the picture.
   // Only the decorative shade's background is rounded; menus keep overflow.
@@ -304,39 +357,35 @@
             }
           }
         }
-        // Group by the engine's baseline, not each item's visual top. Emoji
-        // above that baseline must not split one native track into two rows.
-        const groups=[];
-        for(const type of new Set(entries.map(entry=>entry.type))){
-          let group=null;
-          for(const entry of entries.filter(entry=>entry.type===type).sort((a,b)=>a.top-b.top)){
-            if(!group||entry.top-group.native>=1){group={type,native:entry.top,before:0,after:0,members:[]};groups.push(group);}
-            group.before=Math.max(group.before,entry.before);group.after=Math.max(group.after,entry.height-entry.before);group.members.push(entry);
-          }
-        }
-        for(const group of groups)group.height=group.before+group.after;
-        // Reduce only the safety gap when a tall native image needs the whole
-        // picture. Fonts, artwork and horizontal motion are never scaled.
-        const gap=Math.min(stage.gap,...groups.map(group=>Math.max(0,(stage.height-group.height)/2)));
-        for(const type of new Set(groups.map(group=>group.type))){
-          const ordered=groups.filter(group=>group.type===type);
-          const fitBaseline=(entry,baseline)=>Math.max(gap+entry.before,Math.min(baseline,stage.height-gap-entry.height+entry.before));
-          const anchored=ordered.filter(group=>group.members.some(entry=>entry.fixed!==null));
-          const occupied=[];
+        const lanesByType=[...new Set(entries.map(entry=>entry.type))].map(type=>
+          groupLanes(entries.filter(entry=>entry.type===type).sort((a,b)=>a.top-b.top)));
+        // Reduce only the safety gap when a tall native image needs the whole picture.
+        let gap=stage.gap;
+        for(const groups of lanesByType)for(const group of groups)gap=Math.min(gap,Math.max(0,(stage.height-group.height)/2));
+        for(const ordered of lanesByType){
+          const sparse=canPackLanes(ordered,stage.height,gap,true);
+          const occupied=[],pending=[];
           function place(group,baseline){
             // A new item can need more headroom than its native lane mates.
             // Fit that item without moving text already crossing the screen.
-            for(const entry of group.members)entry.baseline=entry.fixed??fitBaseline(entry,baseline);
+            for(const entry of group.members)entry.baseline=entry.fixed??Math.max(gap+entry.before,
+              Math.min(baseline,stage.height-gap-entry.height+entry.before));
             occupied.push({top:Math.min(...group.members.map(entry=>entry.baseline-entry.before)),
               bottom:Math.max(...group.members.map(entry=>entry.baseline-entry.before+entry.height))});
           }
-          for(const group of anchored)place(group,group.members.find(entry=>entry.fixed!==null).fixed);
-          if(anchored.length){
-            // Allocate only newly visible/changed lanes around active ones.
-            // Repacking all visible lanes on every birth/death made even an
-            // unchanged native --top jump up and down in a busy live room.
-            for(const group of ordered.filter(group=>!anchored.includes(group))){
-              const desired=Math.max(gap,Math.min(group.native-group.before,stage.height-gap-group.height));
+          for(const group of ordered){
+            const anchor=group.members.find(entry=>entry.fixed!==null);
+            if(anchor)place(group,anchor.fixed);
+            else if(!sparse&&laneFits(group,stage.height,gap))place(group,group.native);
+            else pending.push(group);
+          }
+          if(sparse&&!occupied.length){
+            packLanes(ordered,stage.height,gap);
+            for(const group of ordered)place(group,group.top+group.before);
+          }else{
+            // Only look for space around active or already-safe native lanes.
+            for(const group of pending){
+              const desired=Math.max(gap,Math.min(group.top,stage.height-gap-group.height));
               let start=gap,best=null;
               const consider=end=>{
                 if(end-start<group.height)return;
@@ -347,21 +396,7 @@
                 consider(slot.top-1);start=Math.max(start,slot.bottom+1);
               }
               consider(stage.height-gap);
-              // An overfull native renderer cannot fit every full-size row.
-              // Keep the new line inside; never shift an existing line for it.
               place(group,(best??desired)+group.before);
-            }
-          }else{
-            // Initial placement and a real geometry change may fit all rows
-            // together. Afterwards, births/deaths must leave them anchored.
-            for(let index=0;index<ordered.length;index++){
-              const group=ordered[index],previous=ordered[index-1];
-              group.top=Math.max(gap,Math.min(group.native-group.before,stage.height-gap-group.height),previous?previous.top+previous.height+1:gap);
-            }
-            for(let index=ordered.length-1;index>=0;index--){
-              const group=ordered[index],nextGroup=ordered[index+1];
-              group.top=Math.min(group.top,nextGroup?nextGroup.top-group.height-1:stage.height-gap-group.height);
-              place(group,Math.max(gap,Math.min(group.top,stage.height-gap-group.height))+group.before);
             }
           }
           for(const group of ordered){
@@ -503,36 +538,20 @@
         const lane=anchors[anchorIndex];
         if(lane&&Math.abs(lane.top-track.top)<1){track.fixed=clamp({...track,top:lane.fixed});positions[track.index]=track.fixed;}
       }
-      const nativeGroups=[];
-      for(const track of ordered){
-        let group=nativeGroups[nativeGroups.length-1];
-        if(!group||track.top-group.native>=1){group={native:track.top,height:0,members:[]};nativeGroups.push(group);}
-        group.height=Math.max(group.height,track.height);group.members.push(track);
-      }
-      const sparse=nativeGroups.every((group,index)=>!index||group.native>=nativeGroups[index-1].native+nativeGroups[index-1].height)&&
-        nativeGroups.reduce((sum,group)=>sum+group.height,Math.max(0,nativeGroups.length-1))<=height-2*gap;
-      if(sparse&&!ordered.some(track=>Number.isFinite(track.fixed))){
-        // A sparse initial stage can retain the complete, separate edge rows.
-        // Never apply this full-stage packing to overlapping native tracks or
-        // to active rows already assigned a stable position.
-        for(let i=0;i<nativeGroups.length;i++){
-          const group=nativeGroups[i],previous=nativeGroups[i-1];
-          group.top=Math.max(gap,Math.min(group.native,height-gap-group.height),previous?previous.top+previous.height+1:gap);
+      if(!anchors.length){
+        const nativeGroups=groupLanes(ordered);
+        if(canPackLanes(nativeGroups,height,gap)){
+          packLanes(nativeGroups,height,gap);
+          for(const group of nativeGroups)for(const track of group.members)positions[track.index]=group.top;
+          continue;
         }
-        for(let i=nativeGroups.length-1;i>=0;i--){
-          const group=nativeGroups[i],next=nativeGroups[i+1];
-          group.top=Math.min(group.top,next?next.top-group.height-1:height-gap-group.height);
-          for(const track of group.members)positions[track.index]=group.top;
-        }
-        continue;
       }
-      const settled=[],groups=[];
+      const settled=[],edges=[];
       for(const track of ordered){
-        if(Number.isFinite(track.fixed)||track.top===clamp(track)){settled.push(track);continue;}
-        let group=groups[groups.length-1];
-        if(!group||track.top-group.native>=1){group={native:track.top,height:0,members:[]};groups.push(group);}
-        group.height=Math.max(group.height,track.height);group.members.push(track);
+        if(Number.isFinite(track.fixed)||track.top===clamp(track))settled.push(track);
+        else edges.push(track);
       }
+      const groups=groupLanes(edges);
       // Top rows fit downwards, bottom rows upwards. Never push a safe native
       // row to make space; dense tracks may intentionally overlap vertically.
       const edgeOrder=[...groups.filter(group=>group.native<gap),...groups.filter(group=>group.native>=gap).reverse()];

@@ -85,7 +85,7 @@
       painted=true;
     }
 
-    function canAnimate() {return !destroyed && settings.enabled && visible && inView && !doc.hidden && !motion.matches;}
+    function canAnimate() {return !destroyed && settings.enabled && settings.strength>0 && visible && inView && !doc.hidden && !motion.matches;}
     function stop() {
       if(frame) win.cancelAnimationFrame(frame);
       frame=0;lastTick=null;

@@ -170,6 +170,32 @@ test('live rolling and fixed tracks fit complete lines at both picture edges in 
   }
 });
 
+test('dense live lanes keep safe native Y positions on first layout and after a resize',()=>{
+  for(const roundedCorners of [false,true]){
+    const h=fixture(),nextSettings={...h.settings,roundedCorners};
+    const lines=['roll','center'].flatMap(type=>Array.from({length:30},(_,i)=>h.makeTrack(type,12+13*i,26)));
+    for(const line of lines)line.style.setProperty('line-height','26px');
+    h.geometry(rect(0,0,760,427.5));h.trackContainer.append(...lines);h.update({nextSettings});
+    const check=()=>lines.forEach((node,i)=>near(trackTop(node),12+13*(i%30)));
+    check();h.geometry(rect(0,0,800,450));h.update({nextSettings});check();
+    h.effect.clear();lines.forEach(assertTrackCleared);
+    const later=lines.filter((node,i)=>i%2===1);
+    later.forEach(node=>node.remove());h.update({nextSettings});
+    h.trackContainer.append(...later);h.mutations([{type:'childList',target:h.trackContainer}]);check();
+  }
+});
+
+test('later live lanes preserve native vertical overlap even with space for full-width rows',()=>{
+  const h=fixture(),lines=[100,113,126,139].map(y=>h.makeTrack('roll',y,26));
+  for(const line of lines){
+    line.style.setProperty('line-height','26px');h.trackContainer.append(line);h.update();
+    for(const node of h.trackContainer.children)near(trackTop(node),parseFloat(node.style.getPropertyValue('--top')));
+  }
+  const emoji=h.makeTrack('roll',113,26);emoji.append(h.makeImage(93,56));h.trackContainer.append(emoji);h.update();
+  near(trackTop(emoji),113);
+  lines.forEach((node,i)=>near(trackTop(node),100+13*i));
+});
+
 test('cached live tracks reflow after resize without collapsing distinct bottom tracks',()=>{
   const h=fixture(),a=h.makeTrack('roll',710),b=h.makeTrack('roll',740),same=h.makeTrack('roll',740);
   h.trackContainer.append(a,b,same);h.update();h.geometry(rect(0,0,640,360));h.update();

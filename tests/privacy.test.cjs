@@ -106,7 +106,7 @@ function contentHarness(initial,delayed=false,live=false,options={}){
     (target instanceof Map?target:target.events).get(type)?.(event);return event;
   }
   function styleObject(){
-    const style={setProperty(name,value){this[name]=value;},removeProperty(name){delete this[name];}};
+    const style={getPropertyValue(name){return this[name]||'';},setProperty(name,value){this[name]=value;},removeProperty(name){delete this[name];}};
     Object.defineProperty(style,'cssText',{set(value){for(const item of value.split(';')){const [name,...parts]=item.split(':');if(parts.length)this[name.trim().replace(/-([a-z])/g,(_match,letter)=>letter.toUpperCase())]=parts.join(':').trim();}}});
     return style;
   }
@@ -177,9 +177,10 @@ function contentHarness(initial,delayed=false,live=false,options={}){
   };
   const initialPromise=delayed?new Promise((resolve,reject)=>{resolveInitial=resolve;rejectInitial=reject;}):Promise.resolve(B.sanitize(initial));
   const api={...B,storage:{get:()=>initialPromise,subscribe(fn){onSettings=fn;}},
-    mountPanel(_root,configuration){panelCalls.mounted++;panelCalls.close=configuration.onClose;return {setStatus(){},setBarStatus(){},focus(){panelCalls.focused++;}};}};
+    mountPanel(_root,configuration){panelCalls.mounted++;panelCalls.close=configuration.onClose;return {setStatus(){},setBarStatus(text){panelCalls.barStatus=text;},focus(){panelCalls.focused++;}};}};
   const location=new URL(options.url||(live?'https://live.bilibili.com/25034104':'https://www.bilibili.com/video/example'));
   const context=vm.createContext({BiliGlow:api,document,location,
+    chrome:{runtime:{onMessage:{addListener(fn){panelCalls.receive=fn;}}}},
     window:{addEventListener(type,fn){windowEvents.set(type,fn);}},innerWidth:1280,innerHeight:900,
     getComputedStyle:el=>({objectFit:'contain',visibility:'visible',...el.style}),performance:{now:()=>100},console,
     requestAnimationFrame(fn){const id=++nextId;rafs.set(id,fn);return id;},
@@ -282,6 +283,56 @@ test('clear backdrop obeys consent, disabled, hidden and offscreen gates without
   const offscreen=contentHarness(active,false,false,{screen:'normal',videoRect:{top:-800}});await offscreen.ready();offscreen.flush();
   assert.equal(offscreen.counts.draws,0);assert.equal(offscreen.frames.size,0);
 });
+for(const clearBackground of [false,true]){
+  test(`paused ${clearBackground?'clear background':'glow'} refreshes once when the offscreen player returns`,async()=>{
+    for(const resume of ['scroll','poll']){
+      const options={screen:'normal'},h=contentHarness({privacyAccepted:true,clearBackground},false,false,options);
+      await h.ready();h.flush();
+      const before=h.counts.draws;
+      options.videoRect={top:-800};h.windowEvent('scroll');h.flush();
+      options.paused=true;h.mediaEvent(h.video,'pause');h.flush();h.reconcile();
+      assert.equal(h.counts.draws,before);assert.equal(h.frames.size,0);
+      options.videoRect={top:100};
+      if(resume==='scroll')h.windowEvent('scroll');else h.reconcile();
+      h.flush();h.reconcile();h.flush();
+      assert.equal(h.counts.draws,before+1,resume);
+      assert.equal(h.counts.paints.at(-1).alpha,1,'the pause frame fully replaces the stale bitmap');
+      assert.equal(h.frames.size,0);
+    }
+  });
+
+  test(`zero strength suspends ${clearBackground?'clear background':'glow'} draws while styles survive and a paused re-enable repaints once`,async()=>{
+    const active={privacyAccepted:true,clearBackground,glassControls:true},muted={...active,strength:0};
+    const options={screen:'normal'},h=contentHarness(muted,false,false,options);
+    await h.ready();h.flush();
+    const root=h.body.children.find(el=>'biliglowRoot' in el.dataset),canvas=root.shadowRoot.children[0];
+    assert.equal(h.counts.draws,0);assert.equal(h.frames.size,0);
+    assert.equal(canvas.style.opacity,'0');assert.equal(root.style.visibility,'visible','the independent frame shadow must remain visible');
+    assert.equal(h.html.hasAttribute('data-biliglow-glass-controls'),true);
+    h.change(active);h.flush();assert.equal(h.counts.draws,1);assert.equal(h.frames.size,1);
+    assert.equal(canvas.width,clearBackground?1280:256);
+    h.change(muted);h.flush();assert.equal(h.frames.size,0);assert.equal(canvas.width,256);
+    options.paused=true;h.mediaEvent(h.video,'pause');h.flush();h.reconcile();
+    assert.equal(h.counts.draws,1);
+    h.change(active);h.flush();h.reconcile();
+    assert.equal(h.counts.draws,2);assert.equal(h.counts.paints.at(-1).alpha,1);assert.equal(h.frames.size,0);
+  });
+}
+
+test('zero strength preserves independent wide crop and fullscreen black-bar sampling, but not glow paints',async()=>{
+  const settings={privacyAccepted:true,strength:0,removeHorizontalBars:true};
+  const h=contentHarness(settings,false,false,{screen:'wide',videoRect:{left:0,top:0,width:1280,height:900}});
+  await h.ready();h.flush();
+  const baseline=h.counts.barSamples;
+  h.frame(1000);h.frame(2000);assert.ok(h.counts.barSamples>baseline);
+  assert.equal(h.counts.draws,0);
+  h.change({...settings,removeHorizontalBars:false});h.flush();assert.equal(h.frames.size,0);
+  h.container.setAttribute('data-screen','web');h.reconcile();h.flush();
+  assert.ok(h.counts.fullscreenSamples>0);assert.equal(h.counts.draws,0);
+  assert.ok(h.container.children.some(el=>'biliglowBackdrop' in el.dataset));
+  h.change({...settings,privacyAccepted:false});h.flush();assert.equal(h.frames.size,0);
+});
+
 test('scrolling VOD has no viewport cutout even before its queued scroll layout runs',async()=>{
   for(const screen of ['normal','wide'])for(const roundedCorners of [false,true])for(const frameShadow of [0,70]){
     const h=contentHarness({privacyAccepted:true,enabled:true,roundedCorners,frameShadow},false,false,{screen});
@@ -998,4 +1049,43 @@ test('glass controls do not activate on live streams or videos without a bpx pla
   const other=contentHarness(active);await other.ready();assert.equal(hasGlass(other),false);
   const ordinary=contentHarness({privacyAccepted:true,enabled:true},false,false,{screen:'normal'});await ordinary.ready();
   assert.equal(hasGlass(ordinary),false,'existing users keep their original control appearance');
+});
+
+test('disabling, rebinding or leaving a wide player clears the previous bar result in both panels',async()=>{
+  const active={enabled:true,privacyAccepted:true,removeHorizontalBars:true};
+  const options={screen:'wide',nativeBars:true};
+  const h=contentHarness(active,false,false,options);
+  const status=()=>{
+    let message;
+    h.panelCalls.receive({type:'BILIGLOW_STATUS'},null,result=>{message=result;});
+    assert.equal(h.panelCalls.barStatus,message.barStatus);
+    return message.barStatus;
+  };
+  const getStyle=h.context.getComputedStyle;
+  h.context.getComputedStyle=el=>({transform:'none',objectPosition:'50% 50%',clipPath:'none',...getStyle(el)});
+  const create=h.context.document.createElement;
+  h.context.document.createElement=tag=>{
+    const el=create(tag);
+    if(tag==='canvas')el.getContext().getImageData=()=>({});
+    return el;
+  };
+  h.context.BiliGlowBars={
+    detect:()=>({top:.15,bottom:.15,left:0,right:0}),
+    createTracker:()=>({reset(){},update:value=>value})
+  };
+  h.video.currentTime=10;
+  await h.ready();h.pointer('click');h.flush();
+  assert.match(status(),/已去边/);
+  h.mediaEvent(h.video,'emptied');
+  assert.doesNotMatch(status(),/已去边/);
+  h.video.currentTime=11;h.frame(1500);
+  assert.match(status(),/已去边/);
+  h.change({...active,enabled:false});h.flush();
+  assert.equal(status(),'宽屏去边已关闭');
+  h.change({...active,removeHorizontalBars:false});h.flush();
+  assert.equal(status(),'宽屏去边已关闭');
+  h.change(active);h.video.currentTime=12;h.frame(2700);
+  assert.match(status(),/已去边/);
+  h.navigate('https://www.bilibili.com/');
+  assert.equal(status(),'宽屏去边已关闭');
 });

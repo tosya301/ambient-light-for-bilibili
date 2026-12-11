@@ -1,0 +1,113 @@
+{
+  "version": "0.5.11",
+  "baseline": "2a3c4a2",
+  "local_build": true,
+  "node_tests": {
+    "passed": 268,
+    "failed": 0,
+    "skipped": 0
+  },
+  "chromium_demo": {
+    "passed": 543,
+    "cases": {
+      "comment-replies/run": 38,
+      "settings/run-ui-tests": 14,
+      "clear-background/run-clear-suite": 21,
+      "danmaku-stability/run": 20,
+      "live-stability/run-stability-tests": 101,
+      "fullscreen-encoded/run-web-suite": 18,
+      "fullscreen-encoded/run-native-suite": 18,
+      "index/bar-tests": 15,
+      "index/frame-tests": 26,
+      "index/ratio-tests": 196,
+      "index/chapter-tests": 16,
+      "index/mini-scroll-tests": 60
+    }
+  },
+  "firefox_demo": {
+    "passed": 173,
+    "version": "162.0",
+    "cases": {
+      "comment-replies": 38,
+      "settings": 14,
+      "danmaku-stability": 20,
+      "live-stability": 101
+    }
+  },
+  "firefox_temporary_install_public_video": {
+    "public-P1": {
+      "visible_canvas": 1,
+      "video_width": 640,
+      "frames": [
+        1,
+        21
+      ]
+    },
+    "public-P2": {
+      "visible_canvas": 1,
+      "video_width": 480,
+      "frames": [
+        24,
+        36
+      ]
+    }
+  },
+  "chromium_unpacked_local_video": {
+    "version": "153.0.8010.12",
+    "frames": [
+      1,
+      20
+    ],
+    "visible_canvas": 1
+  },
+  "controlled_comparisons": {
+    "baseline": "0.5.10",
+    "live_staggered_30_overlap_pairs": {
+      "before": 56,
+      "after": 0,
+      "runs": 3
+    },
+    "vod_layout_parity_samples": 10000,
+    "zero_strength_1080p_draws_in_two_seconds": {
+      "before": 48,
+      "after": 0
+    },
+    "paused_1080p_background_mismatched_pixels": {
+      "before": 144224,
+      "after": 0
+    },
+    "revocation_at_storage_quota_stops_drawing": true
+  },
+  "checks": [
+    "ZIP CRC and safe unique paths",
+    "All JS and CSS files match working source. Both manifests request only storage and preserve site matches.",
+    "Rebuilding from source reproduces all three archives byte for byte."
+  ],
+  "archives": [
+    {
+      "platform": "chromium",
+      "name": "Ambient-light-for-Bilibili-0.5.11-chromium.zip",
+      "bytes": 220393,
+      "sha256": "6baf4519dbc95b35ae1feb1665e81b3564d12153091f4aafb84ea8a2c38e53ff",
+      "entries": 18
+    },
+    {
+      "platform": "firefox",
+      "name": "Ambient-light-for-Bilibili-0.5.11-firefox.zip",
+      "bytes": 230876,
+      "sha256": "a1bc9c717402af56e585c1e62a1cedf0ef5160a696899a27dc9932a8b6052442",
+      "entries": 19
+    },
+    {
+      "platform": "source",
+      "name": "Ambient-light-for-Bilibili-0.5.11-source.zip",
+      "bytes": 242194,
+      "sha256": "fe93ce4e0270984e5bed37c6d6749f7377edb951fd7221965294d5fa606e30ba",
+      "entries": 22
+    }
+  ],
+  "limits": [
+    "No Edge desktop, store upgrade or public live-room test.",
+    "If both storage write and removal fail, the panel warns that other tabs may continue processing and offers retry."
+  ]
+}

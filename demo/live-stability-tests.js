@@ -80,6 +80,26 @@
     check(near(r.top,p.top)&&near(r.height,p.height),label+'：保留有效画面的上下边界',`弹幕 top ${r.top.toFixed(2)} / height ${r.height.toFixed(2)}`);
     if(state.shape!=='landscape')check(p.width<h.width-10,label+'：合成画面有可测量的左右留白',`画面 ${p.width.toFixed(2)} px < 播放器 ${h.width.toFixed(2)} px`);
   }
+  async function checkDenseLanes(label){
+    // Stagger X as the native player does. These half-line Y steps are safe
+    // and must not be converted into mutually exclusive full-width rows.
+    const count=Math.min(30,1+Math.floor((rect(layer()).height-24-26)/13));
+    const nodes=Array.from({length:count},(_,i)=>{
+      const node=line('dense-'+i,12+i*13);node.style.animationDelay=i%2?'-2s':'-4.5s';return node;
+    });
+    const countMoved=()=>{
+      const top=rect(layer()).top;
+      return nodes.filter((node,i)=>!node.hasAttribute('data-biliglow-live-track')||Math.abs(vertical(node)-top-12-i*13)>.2).length;
+    };
+    container().append(...nodes);await frame();
+    const initial=countMoved();
+    container().replaceChildren();await frame();
+    container().append(...nodes.filter((_,i)=>i%2===0));await frame();
+    container().append(...nodes.filter((_,i)=>i%2===1));await frame();
+    const joined=countMoved();
+    check(count>1&&!initial&&!joined,label+'：密集弹幕初始和分批入场均保留安全轨道',`初始移位 ${initial} 条，分批移位 ${joined} 条`);
+    container().replaceChildren();await frame();
+  }
   async function checkMotion(label){
     const height=rect(layer()).height,seed=[];
     // Include cached positions outside the resized viewport, close lower
@@ -125,7 +145,9 @@
     try{
       for(const mode of Object.keys(modes)){
         for(const shape of Object.keys(shapes)){
-          await setScene('live',shape,mode);const label='直播 / '+shapes[shape].label+' / '+modes[mode];await checkGeometry(label);await checkMotion(label);
+          await setScene('live',shape,mode);const label='直播 / '+shapes[shape].label+' / '+modes[mode];await checkGeometry(label);
+          if(mode==='normal'&&shape==='landscape')await checkDenseLanes(label);
+          await checkMotion(label);
         }
         for(const shape of ['landscape','portrait']){
           await setScene('video',shape,mode);const label='点播 / '+shapes[shape].label+' / '+modes[mode];await checkGeometry(label);await checkVideoTracks(label);

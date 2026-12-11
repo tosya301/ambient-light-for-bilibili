@@ -94,11 +94,12 @@ document.querySelector('#run').onclick=async()=>{
     check(getComputedStyle(placeholder).backgroundColor==='rgba(0, 0, 0, 0)','空标签占位保持透明，不出现多余方块');
     placeholder.style.cssText=tag().style.cssText;placeholder.textContent='动态标签';await settled();
     check(getComputedStyle(placeholder).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(placeholder).color===getComputedStyle(tag()).color,'动态标签同样无底色，保持与日期一致的文字颜色');
-    // The native light palette itself paints a background, even on an empty tag.
-    // Remove that native fill so this check isolates our tag selector.
-    placeholder.style.removeProperty('--bili-comment-tag-bg-light');
+    // Real recycled nodes can retain both theme variables after losing their label.
     placeholder.textContent='';await settled();
-    check(getComputedStyle(placeholder).backgroundColor==='rgba(0, 0, 0, 0)','标签清空后即使保留暗色变量也不出现方块');
+    check(getComputedStyle(placeholder).backgroundColor==='rgba(0, 0, 0, 0)'&&placeholder.getBoundingClientRect().width===0,'清空标签但保留两套原生配色时不留下方块');
+    placeholder.textContent='再次使用';await settled();
+    check(getComputedStyle(placeholder).color===getComputedStyle(tag()).color,'空节点再次显示标签时恢复日期样式');
+    placeholder.textContent='';
     placeholder.removeAttribute('style');
     setFooterTheme(true);
     const themedHeight=height(),viewMore=root().querySelector('#view-more');

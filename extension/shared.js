@@ -1,6 +1,9 @@
 /* Shared by the isolated content script, popup and local demo. No remote code. */
 (() => {
   'use strict';
+  // The unpacked demo has no extension runtime. Both real panels and the
+  // playback marker always follow the manifest of the loaded package.
+  const version=globalThis.chrome?.runtime?.getManifest?.()?.version||'0.5.11';
   const preferences = Object.freeze({enabled:true, hideLauncher:false, glassControls:false, clearBackground:false, roundedCorners:false, frameShadow:0, strength:80, spread:100, blur:72, saturation:130, smoothing:65, fps:24, dark:true, removeHorizontalBars:false, removeVerticalBars:false, detectColoredBars:false, fillRemovedBars:false});
   const defaults = Object.freeze({privacyAccepted:false,...preferences});
   const ranges = Object.freeze({strength:[0,150], spread:[30,400], blur:[20,140], saturation:[50,200], smoothing:[0,95], fps:[8,30], frameShadow:[0,100]});
@@ -57,16 +60,30 @@
       pixelWidth:Math.max(1,Math.floor(sw*sampleScale)),pixelHeight:Math.max(1,Math.floor(sh*sampleScale))};
   }
   const listeners=new Set(),revocations=new Set();
-  let memory={...defaults};
+  let memory={...defaults},revokePending=false;
   const storage = {
+    get revokePending(){return revokePending;},
     async get() { if (globalThis.chrome?.storage?.local) return sanitize(await chrome.storage.local.get(Object.keys(defaults))); return {...memory}; },
     async set(patch) {
       const clean=sanitize(patch), selected={};
       for(const key of Object.keys(patch)) if(key in defaults) selected[key]=clean[key];
       // Revocation is fail-closed in this context before an asynchronous storage write.
-      if(selected.privacyAccepted===false)revocations.forEach(fn=>fn());
-      if(globalThis.chrome?.storage?.local) await chrome.storage.local.set(selected);
-      else {memory={...memory,...selected};listeners.forEach(fn=>fn({...memory}));}
+      const revoke=selected.privacyAccepted===false;
+      if(revoke){revokePending=true;revocations.forEach(fn=>fn());}
+      const local=globalThis.chrome?.storage?.local;
+      if(local){
+        try{await local.set(selected);}
+        catch(error){
+          // A full store may reject even a small write. A missing consent key
+          // also means "not granted", and removing it preserves all preferences.
+          if(!revoke||!local.remove||Object.keys(selected).length!==1)throw error;
+          await local.remove('privacyAccepted');
+        }
+        if(revoke)revokePending=false;
+      }else{
+        memory={...memory,...selected};revokePending=false;
+        listeners.forEach(fn=>fn({...memory}));
+      }
     },
     subscribe(fn,{onRevoke=()=>{}}={}) {
       let revision=0;
@@ -76,9 +93,15 @@
         const handler=(changes,area)=>{
           if(area!=='local'||!Object.keys(changes).some(k=>k in defaults))return;
           // Other tabs stop now, without waiting for another storage read or video tick.
-          if('privacyAccepted' in changes&&changes.privacyAccepted.newValue!==true)revoke();
+          if('privacyAccepted' in changes){
+            if(changes.privacyAccepted.newValue!==true){revokePending=false;revoke();}
+            else if(changes.privacyAccepted.oldValue!==true)revokePending=false;
+          }
           const currentRevision=++revision;
-          storage.get().then(settings=>{if(currentRevision===revision)fn(settings);}).catch(()=>{});
+          storage.get().then(settings=>{
+            // An unrelated setting must not resume this page after a failed revoke.
+            if(currentRevision===revision&&!revokePending)fn(settings);
+          }).catch(()=>{});
         };
         chrome.storage.onChanged.addListener(handler);
         return()=>{revision++;revocations.delete(revoke);chrome.storage.onChanged.removeListener(handler);};
@@ -119,7 +142,7 @@
     .setting{margin-bottom:8px}.setting:last-child{margin-bottom:0}.setting label{font-size:12px;color:#c7d1e2}.setting output{font-size:11px;color:var(--accent-light);font-weight:550;font-variant-numeric:tabular-nums}.setting .sub{font-size:9px;margin-top:0;color:#8999b1}.range-wrap{display:flex;align-items:center;height:19px;margin-top:5px}input[type=range]{appearance:none;display:block;width:100%;height:3px;border:0;border-radius:4px;margin:0;background:linear-gradient(to right,var(--accent) 0 var(--fill,50%),#3a4559 var(--fill,50%) 100%);cursor:pointer}input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;background:#d0f1ff;border:2px solid var(--accent);border-radius:50%;box-shadow:0 1px 5px #00192666}input[type=range]::-moz-range-thumb{width:8px;height:8px;background:#d0f1ff;border:2px solid var(--accent);border-radius:50%}
     .option-list{border:1px solid var(--line);border-radius:9px;padding:0 13px;background:#ffffff02;margin-top:17px}.option{min-height:58px;padding:8px 0;border-bottom:1px solid var(--line)}.option:last-child{border-bottom:0}.option label{font-size:12px}.option .sub{font-size:10px;margin-top:3px}.note{margin-top:14px;color:#a2b4ce;font-size:11px;line-height:1.7;background:#00aeec09;border:1px solid #00aeec16;border-radius:7px;padding:10px 12px}.note:empty{display:none}select{max-width:180px;background:#222b3c;border:1px solid #ffffff20;color:var(--ink);border-radius:6px;padding:7px 9px;font-size:11px}.advanced-setting{border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:18px}.advanced-setting .setting{margin-top:18px;margin-bottom:16px}.quality{margin:0 0 21px}.dark{padding-top:17px;border-top:1px solid var(--line)}.launcher-settings{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}.launcher-settings .row{margin-top:11px}.launcher-settings label{font-size:12px}.launcher-settings .sub{font-size:10px;line-height:1.7}.more-intro{margin-bottom:3px}
     .frame-settings{padding-bottom:18px;margin-bottom:18px;border-bottom:1px solid var(--line)}.frame-settings .option{margin-bottom:12px;border:0}.frame-settings .sub{font-size:10px}.frame-settings .setting{margin-bottom:7px}
-    .footer{flex-shrink:0;border-top:1px solid var(--line);padding-top:10px}.status{font-size:10px;color:#96a6c0;display:flex;align-items:flex-start;gap:6px;min-height:15px;word-break:break-word}.dot{width:5px;height:5px;border-radius:50%;background:var(--accent);flex-shrink:0;margin-top:5px}.status[data-error=true]{color:#efb196}.status[data-error=true] .dot{background:#efb196}.foot{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:9px;color:#8393ad}.reset{display:flex;gap:4px;align-items:center;border:0;background:transparent;color:#96a6c0;padding:2px 0;font-size:9px}.reset svg{width:11px;height:11px}.reset:hover{color:var(--accent-light)}kbd{font:inherit;letter-spacing:.4px}
+    .footer{flex-shrink:0;border-top:1px solid var(--line);padding-top:10px}.status{font-size:10px;color:#96a6c0;display:flex;align-items:flex-start;gap:6px;min-height:15px;word-break:break-word}.dot{width:5px;height:5px;border-radius:50%;background:var(--accent);flex-shrink:0;margin-top:5px}.status[data-error=true]{color:#efb196}.status[data-error=true] .dot{background:#efb196}.retry{margin-left:auto;padding:0 4px;background:none;border:0;color:#8bdcff;white-space:nowrap;text-decoration:underline}.foot{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:9px;color:#8393ad}.reset{display:flex;gap:4px;align-items:center;border:0;background:transparent;color:#96a6c0;padding:2px 0;font-size:9px}.reset svg{width:11px;height:11px}.reset:hover{color:var(--accent-light)}kbd{font:inherit;letter-spacing:.4px}
     .launcher{pointer-events:auto;display:grid;place-items:center;width:48px;height:48px;padding:0;border:1px solid #ffffff26;border-radius:50%;background:#1b2232ed;color:#cfdfef;box-shadow:0 4px 18px #0004;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.launcher .brand-mark{width:32px;height:32px;border-radius:50%;pointer-events:none;-webkit-user-drag:none}.launcher:hover,.launcher[aria-expanded=true]{background:#293449;border-color:#00aeec65}.launcher[data-dragging]{cursor:grabbing}.launcher:focus-visible{outline:2px solid #48c9f5;outline-offset:3px}
     @media(max-height:450px){.panel[data-floating=true]{padding:12px 14px}.panel[data-floating=true] .enable{margin:8px 0 3px;padding:6px 10px}.panel[data-floating=true] .head{min-height:34px}.panel[data-floating=true] .logo .brand-mark{width:32px;height:32px}.panel[data-floating=true] .brand strong{font-size:16px}.panel[data-floating=true] .brand small{font-size:9px;margin:0}.panel[data-floating=true] .tabs{min-height:35px}.panel[data-floating=true] .tab{padding:7px 3px}.panel[data-floating=true] .footer{padding-top:6px}.panel[data-floating=true] .foot{margin-top:2px}}
     a{color:var(--accent-light);text-underline-offset:3px}a:focus-visible{outline:2px solid #48c9f5;outline-offset:3px}
@@ -131,7 +154,7 @@
     const toggle=(key,label,description)=>`<div class="row option"><label for="${key}">${label}${description?`<span class="sub">${description}</span>`:''}</label><input class="toggle" type="checkbox" role="switch" id="${key}" data-setting="${key}"></div>`;
     const tabs=[['light','光效',icons.light],['picture','画面',icons.frame],['more','更多',icons.sliders]];
     root.innerHTML=`<style>${css}</style><section class="panel" data-floating="${closable}" aria-label="Ambient light for Bilibili 设置">
-      <header class="head"><div class="logo">${mark}</div><div class="brand"><strong>Ambient light</strong><small>for <b>Bilibili</b></small></div><span class="version">0.5.10</span>${closable?`<button class="close" aria-label="关闭设置">${icons.close}</button>`:''}</header>
+      <header class="head"><div class="logo">${mark}</div><div class="brand"><strong>Ambient light</strong><small>for <b>Bilibili</b></small></div><span class="version">${version}</span>${closable?`<button class="close" aria-label="关闭设置">${icons.close}</button>`:''}</header>
       <section class="privacy-gate" aria-labelledby="privacy-title" tabindex="-1"><h2 id="privacy-title">开启前，了解本地处理</h2><p>扩展会检查当前页面路径，并在你同意后读取 Bilibili 视频或直播播放器的<strong>视频画面、尺寸与播放状态</strong>，用于生成实时氛围光；全屏黑边保护和开启自动去边时，还会分析低分辨率画面中的边框。清晰全屏背景的采样最长边不超过 1920px。</p><p>视频画面、页面路径和播放器信息<strong>仅在本机内存中使用，不持久保存或上传</strong>。光效设置与本说明的同意状态保存在当前浏览器本机。</p><p>不读取账号、Cookie 或表单内容，无统计、遥测或向第三方传送数据。</p><p><a href="${privacyURL}" target="_blank" rel="noopener noreferrer">阅读隐私政策</a></p><button class="privacy-accept" data-privacy-accept disabled>同意上述本地处理并开启</button><p class="privacy-choice">不同意可以直接关闭设置，扩展不会采样视频或改变页面背景。之后可在「更多」撤回同意；再次开启需要重新确认。</p></section>
       <div class="row enable"><label for="enabled">氛围光<span class="enabled-state" data-enabled-state>已开启</span></label><input class="toggle" type="checkbox" role="switch" id="enabled" aria-label="氛围光" data-setting="enabled"></div>
       <div class="tabs" role="tablist" aria-label="设置分类">${tabs.map(([id,label,icon],i)=>`<button class="tab" role="tab" id="tab-${id}" aria-controls="page-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-tab="${id}">${icon}${label}</button>`).join('')}</div>
@@ -140,7 +163,7 @@
         <section id="page-picture" role="tabpanel" aria-labelledby="tab-picture" tabindex="0" hidden><section class="frame-settings" aria-labelledby="frame-settings-title"><h2 id="frame-settings-title" class="section-title">播放器外观</h2>${toggle('roundedCorners','YouTube 同款圆角','普通、宽屏及直播网页模式使用 12px 圆角；系统全屏恢复直角')}${range('frameShadow','边框阴影')}<p class="sub">视频与直播通用，支持直播网页模式。0% 关闭阴影，系统全屏时自动隐藏。</p>${toggle('glassControls','玻璃控制栏','仅点播：半透明底色与轻度模糊，保留按钮清晰度')}</section><h2 class="section-title">宽屏去边</h2><p class="sub">自动识别视频边框，让画面与光自然相连。</p><div class="option-list">${toggle('removeHorizontalBars','去除上下黑边','仅在宽屏模式下自动检测')}${toggle('removeVerticalBars','去除左右黑边','适合带有两侧留白的视频')}${toggle('detectColoredBars','识别纯色边框','配合上方开启的去边方向')}${toggle('fillRemovedBars','去边后放大填充','保持比例，完整呈现有效画面')}</div><p class="note" data-bar-status role="status">进入宽屏并开启去边后自动检测</p></section>
         <section id="page-more" role="tabpanel" aria-labelledby="tab-more" tabindex="0" hidden><div class="more-intro"><h2 class="section-title">精细调整</h2><p class="sub">为光效找到适合你的质感。</p></div><div class="advanced-setting">${range('blur','柔化程度','px')}${range('saturation','色彩饱和度')}</div><div class="row quality"><label for="fps">光效帧率</label><select id="fps" data-setting="fps"><option value="8">8 fps · 最省电</option><option value="15">15 fps · 省电</option><option value="24">24 fps · 均衡</option><option value="30">30 fps · 流畅</option></select></div><div class="row dark"><label for="dark">深色页面背景<span class="sub">压暗网页底色，让氛围光更鲜明</span></label><input class="toggle" type="checkbox" role="switch" id="dark" data-setting="dark"></div><section class="launcher-settings" aria-labelledby="launcher-settings-title"><h2 id="launcher-settings-title" class="section-title">页面图标</h2><div class="row"><label for="hideLauncher">隐藏悬浮图标</label><input class="toggle" type="checkbox" role="switch" id="hideLauncher" data-setting="hideLauncher" aria-describedby="hide-launcher-hint"></div><p id="hide-launcher-hint" class="sub">隐藏后，可从浏览器工具栏的扩展图标进入设置，再关闭此选项恢复显示。</p></section><section class="privacy-details" aria-labelledby="privacy-details-title"><h2 id="privacy-details-title" class="section-title">隐私与本地处理</h2><p>视频画面、页面路径和播放器信息仅用于本机氛围光与可选去边，不持久保存或上传。仅光效设置和同意状态保存在本机；不读取账号、Cookie 或表单内容，无遥测。</p><p><a href="${privacyURL}" target="_blank" rel="noopener noreferrer">阅读隐私政策</a></p><button class="privacy-revoke" data-privacy-revoke>撤回同意并停止</button><p class="sub">立即停止视频处理并恢复页面，保留你的光效参数。</p></section></section>
       </div>
-      <footer class="footer"><div class="status" role="status"><i class="dot"></i><span data-status>等待播放器</span></div><div class="foot"><span>本地处理 · <kbd>Alt ⇧ A</kbd></span><button class="reset">${icons.reset}恢复默认</button></div></footer>
+      <footer class="footer"><div class="status" role="status"><i class="dot"></i><span data-status>等待播放器</span><button type="button" class="retry" data-retry hidden>重试</button></div><div class="foot"><span>本地处理 · <kbd>Alt ⇧ A</kbd></span><button class="reset">${icons.reset}恢复默认</button></div></footer>
     </section>`;
     const panel=root.querySelector('.panel'),accept=root.querySelector('[data-privacy-accept]');
     const lightTab=root.querySelector('[data-tab=light]'),enabledState=root.querySelector('[data-enabled-state]');
@@ -165,15 +188,37 @@
       });
     });
     let current={...defaults},writeTimer,revision=0,ready=false;
-    let latestStatus={text:'等待播放器',error:false};
-    function showError(){setStatus('设置保存失败，请刷新页面后重试',true);}
-    function commit(patch){clearTimeout(writeTimer);const merged={...pending,...patch};Object.keys(pending).forEach(k=>delete pending[k]);return storage.set(merged).catch(showError);}
+    const retry=root.querySelector('[data-retry]'),gate=root.querySelector('.privacy-gate');
+    let latestStatus={text:'等待播放器',error:false},saved=current,failed=null,readFailed=false,writeRevision=0;
+    // Keep persistence errors separate from the regularly refreshed player status.
+    async function commit(patch){
+      clearTimeout(writeTimer);
+      const merged={...pending,...patch},attempt=++writeRevision;
+      Object.keys(pending).forEach(k=>delete pending[k]);
+      failed=null;
+      const writing=storage.set(merged);
+      if(merged.privacyAccepted===false){render({...current,privacyAccepted:false});gate.focus();}
+      else setStatus(latestStatus.text,latestStatus.error);
+      try{
+        await writing;
+        if(attempt!==writeRevision)return;
+        // There may be no onChanged event if a retry wrote an unchanged value.
+        if(merged.privacyAccepted===false)receive({...saved,privacyAccepted:false});
+      }catch{
+        if(attempt!==writeRevision)return;
+        failed=merged;
+        render({...saved,...pending,...(storage.revokePending?{privacyAccepted:false}:{})});
+      }
+    }
     function render(settings){
       const previous=revision?current:{};
+      const moveFocus=settings.privacyAccepted&&root.activeElement===gate;
       current=settings;revision++;
       panel.dataset.enabled=String(isActive(settings));
       panel.dataset.consent=String(settings.privacyAccepted);
-      accept.disabled=!ready;
+      accept.disabled=!ready||storage.revokePending;
+      accept.hidden=root.querySelector('.privacy-choice').hidden=storage.revokePending;
+      if(moveFocus)root.querySelector('#enabled').focus();
       setStatus(latestStatus.text,latestStatus.error);
       preview?.setVisible(settings.privacyAccepted&&lightTab.getAttribute('aria-selected')==='true');
       if(previous.enabled!==settings.enabled)enabledState.textContent=settings.enabled?'已开启':'已关闭';
@@ -207,20 +252,48 @@
     }
     presetButtons.forEach(el=>el.addEventListener('click',()=>commit(presets[el.dataset.preset])));
     root.querySelector('.reset').addEventListener('click',()=>commit(preferences));
-    accept.addEventListener('click',()=>{if(ready)commit({privacyAccepted:true,enabled:true});});
-    root.querySelector('[data-privacy-revoke]').addEventListener('click',()=>{render({...current,privacyAccepted:false});commit({privacyAccepted:false});root.querySelector('.privacy-gate').focus();});
+    accept.addEventListener('click',()=>{if(!accept.disabled)commit({privacyAccepted:true,enabled:true});});
+    root.querySelector('[data-privacy-revoke]').addEventListener('click',()=>{
+      // Revoke independently of any slider edits, even if those cannot be saved.
+      if(Object.keys(pending).length)commit({});
+      commit({privacyAccepted:false});
+    });
+    // Only the disclosure's dedicated button can grant consent.
+    retry.addEventListener('click',()=>{
+      if(readFailed)load();
+      else if(failed&&failed.privacyAccepted!==true)commit(failed);
+    });
     root.querySelector('.close')?.addEventListener('click',onClose);
     function setStatus(text,error=false){
       latestStatus={text,error};
-      const message=!current.privacyAccepted&&!error?'尚未开启 · 请先确认本地处理说明':text;
+      retry.hidden=!readFailed&&(!failed||failed.privacyAccepted===true);
+      let message=!current.privacyAccepted&&!error?'尚未开启 · 请先确认本地处理说明':text;
+      if(storage.revokePending)message=failed?'撤回失败，其他页面可能仍在处理视频':'正在撤回同意…';
+      else if(failed)message=failed.privacyAccepted?'同意状态保存失败，请重新确认':'设置保存失败，尚未生效';
+      else if(readFailed)message='设置读取失败';
+      if(failed||readFailed)error=true;
       if(statusText.textContent!==message)statusText.textContent=message;
       status.dataset.error=String(error);
     }
     function setBarStatus(text){root.querySelector('[data-bar-status]').textContent=text;}
-    render(current);const initialRevision=revision;
-    storage.get().then(settings=>{ready=true;if(revision===initialRevision)render(settings);else accept.disabled=false;}).catch(showError);
-    const unsubscribe=storage.subscribe(settings=>render({...settings,...pending}));
+    function receive(settings){
+      ready=true;readFailed=false;saved=settings;
+      if(failed&&(!settings.privacyAccepted||failed.privacyAccepted===true||
+        Object.keys(failed).every(k=>settings[k]===failed[k])))failed=null;
+      render({...settings,...pending});
+    }
+    async function load(){
+      const initialRevision=revision;
+      try{
+        const settings=await storage.get();
+        if(revision===initialRevision)receive(settings);
+      }catch{
+        if(revision===initialRevision){readFailed=true;render(current);}
+      }
+    }
+    render(current);load();
+    const unsubscribe=storage.subscribe(receive);
     return {setStatus,setBarStatus,focus(){root.querySelector(current.privacyAccepted?'#enabled':'.privacy-gate').focus();},flush(){if(Object.keys(pending).length)commit({});},destroy(){preview?.destroy();clearTimeout(writeTimer);if(Object.keys(pending).length)commit({});unsubscribe();}};
   }
-  globalThis.BiliGlow=Object.freeze({defaults,ranges,presets,sanitize,isActive,contentRect,blendAlpha,glowGeometry,clearBackgroundPlan,storage,mark,css,mountPanel});
+  globalThis.BiliGlow=Object.freeze({version,defaults,ranges,presets,sanitize,isActive,contentRect,blendAlpha,glowGeometry,clearBackgroundPlan,storage,mark,css,mountPanel});
 })();

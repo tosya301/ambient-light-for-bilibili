@@ -377,3 +377,24 @@ test('live media rounds independently without the VOD container or native-size c
   assert.equal(h.rounded(),false,'live player controls and menus are outside the rounded media clip');
   assert.equal(h.video.hasAttribute('data-biliglow-live-picture-rounded'),true);
 });
+
+test('VOD keeps a visible main player ahead of larger previews, preserves offscreen playback and prefers ready peers',()=>{
+  const make=(width,top,main=false,ready=4)=>{
+    const item=element(width,400);
+    item.closest=selector=>main&&selector==='.bpx-player-container'?body:null;
+    item.getBoundingClientRect=()=>({width,height:400,top,left:0,right:width,bottom:top+400});
+    item.readyState=ready;
+    return item;
+  };
+  const pick=(...items)=>P.selectVideo({querySelectorAll:()=>items},'video');
+  const main=make(800,50,true),below=make(1200,900,true),preview=make(1100,100),loading=make(950,50,true,0);
+  assert.equal(pick(main,below,preview),main);
+  assert.equal(pick(below,main),main);
+  assert.equal(pick(below),below,'offscreen player remains bound for resume');
+  assert.equal(pick(main,loading),main);
+  assert.equal(pick(preview,below),below,'do not sample an unrelated preview when scrolling into comments');
+  assert.equal(pick(make(950,910),preview),preview);
+  assert.equal(pick(main,make(880,10,true)).getBoundingClientRect().width,880);
+  main.style.display='none';
+  assert.equal(pick(main,preview),preview);
+});

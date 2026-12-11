@@ -29,7 +29,9 @@
     };
     const reset=()=>{
       crop=empty();fullscreenBars=false;tracker.reset();lastSample=-Infinity;lastTime=-1;unreadable=false;unsupported=false;
-      sampleCanvas.width=320;restore();onChange();
+      sampleCanvas.width=320;restore();
+      if(active)setStatus(video.paused?'播放后检测边框':'正在检测 · 连续多帧确认');
+      onChange();
     };
     function configure(settings,mode){
       const enabled=settings.enabled&&(settings.removeHorizontalBars||settings.removeVerticalBars);
@@ -41,7 +43,6 @@
       if(changed){key=nextKey;active=nextActive;observeFullscreen=nextObserve;reset();}
       if(!enabled)setStatus('宽屏去边已关闭');
       else if(!active)setStatus('进入宽屏模式后自动识别');
-      else if(changed&&!unreadable)setStatus(video.paused?'播放后检测边框':'正在检测 · 连续多帧确认');
     }
     function sample(now,fullscreenEligible=false){
       const observing=observeFullscreen&&fullscreenEligible;

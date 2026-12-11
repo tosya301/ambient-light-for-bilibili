@@ -1,14 +1,15 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Ambient light for Bilibili · 项目与隐私政策</title><link rel="icon" href="assets/icon.png"><link rel="stylesheet" href="style.css"></head><body><main><header><img src="assets/icon.png" alt=""><div><div class="kicker">AMBIENT LIGHT FOR BILIBILI</div><nav><a href="./">项目首页</a><a href="https://github.com/tosya301/ambient-light-for-bilibili">GitHub 源码</a></nav></div></header><h1>让视频色彩延伸到播放器周围</h1><p>为 Bilibili 桌面播放页面添加实时氛围光，提供柔和、影院、绚彩预设，以及可调节的扩散、柔化与色彩过渡。</p><div class="panel"><strong>视频处理只在你的设备上进行</strong><p>扩展在同意并开启后临时处理当前视频画面以生成光效；宽屏去边与全屏黑边保护分析低分辨率像素。默认关闭的清晰全屏背景仅在普通点播模式生成最长边最高 1920 像素的背景副本。画面只保留在页面内存，设置仅保存在浏览器本地，不上传视频帧、观看记录或设置，不添加统计、遥测或广告。</p></div><h2>发布与支持</h2>
-<p><strong>0.5.10 · 播放器切换、弹幕与宽屏去边优化</strong></p>
-<p>切换视频后及时释放旧播放器的光效任务，减少弹幕与评论滚动的重复计算。修复缩放后的宽屏裁剪偏移，支持简繁中文及英文视频、番剧路径，并保留其他标签页最近的同意选择。</p>
+<p><strong>0.5.11 · 直播弹幕、暂停同步与设置修复</strong></p>
+<p>减少密集直播弹幕在顶部的重叠。滚回暂停的视频时，背景同步到当前画面。光强为零时停止背景绘制。存储写满后仍可撤回同意，保存失败时提供重试入口。</p>
 <ul>
-<li>Chrome / Edge：下载并解压，在扩展管理页打开开发者模式，选择「加载已解压的扩展」，再刷新 B 站页面。<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-chromium.zip">下载 Chromium 包</a></li>
-<li>Firefox 桌面版 140+：解压后在 <code>about:debugging#/runtime/this-firefox</code> 选择「临时载入附加组件」，选取解压目录内的 <code>manifest.json</code>。该包未签名，完全退出并重启 Firefox 后需要重新载入。<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-firefox.zip">下载 Firefox 临时包</a></li>
-<li>解压匹配源码后，按照 <code>BUILDING.txt</code> 离线构建。<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.10/Ambient-light-for-Bilibili-0.5.10-source.zip">下载源码包</a></li>
+<li>Chrome / Edge：下载并解压，在扩展管理页打开开发者模式，选择「加载已解压的扩展」，再刷新 B 站页面。<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.11/Ambient-light-for-Bilibili-0.5.11-chromium.zip">下载 Chromium 包</a></li>
+<li>Firefox 桌面版 140+：解压后在 <code>about:debugging#/runtime/this-firefox</code> 选择「临时载入附加组件」，选取解压目录内的 <code>manifest.json</code>。该包未签名，完全退出并重启 Firefox 后需要重新载入。<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.11/Ambient-light-for-Bilibili-0.5.11-firefox.zip">下载 Firefox 临时包</a></li>
+<li>解压匹配源码后，按照 <code>BUILDING.txt</code> 离线构建。<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.11/Ambient-light-for-Bilibili-0.5.11-source.zip">下载源码包</a></li>
 </ul>
-<p><a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.10">查看 GitHub 0.5.10 发行说明</a></p>
+<p><a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.11">查看 GitHub 0.5.11 发行说明</a></p>
 <h2>历史版本与商店记录</h2>
+<p><a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.10">0.5.10</a> 改进播放器切换和密集弹幕性能，修复缩放后的宽屏裁剪偏移，支持简繁中文及英文视频和番剧路径。</p>
 <p><strong>0.5.9：评论区透明与标签显示修复。</strong>折叠回复的“点击查看”区域保持透明；“UP主觉得很赞”等评论标签去掉底色，文字样式与日期一致，空占位保持不可见。楼中楼展开与翻页加载时避免不透明遮罩及旧回复文字重叠。</p>
 <p><a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.9">GitHub 0.5.9</a>于 2026-11-05 发布，提供：<a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.9/Ambient-light-for-Bilibili-0.5.9-chromium.zip">Chrome / Edge 包</a> · <a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.9/Ambient-light-for-Bilibili-0.5.9-firefox.zip">Firefox 临时体验包</a> · <a href="https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.9/Ambient-light-for-Bilibili-0.5.9-source.zip">匹配源码包</a>。Chrome / Edge 包解压后通过扩展管理页加载；Firefox 桌面 140+ 在 <code>about:debugging#/runtime/this-firefox</code> 临时载入，完全退出重启后需要重新载入。</p>
 <p>231 项 Node 测试、Chrome／Firefox 各 37 项评论回归通过，三个包通过 82 项校验且可从源码逐字节重建。本地 0.5.9 已在真实 Chrome B 站页面重载核验，用户确认修复。不新增权限、依赖或数据传输。浏览器、包与发行验证范围见 <a href="https://github.com/tosya301/ambient-light-for-bilibili/blob/main/QA.txt">QA 记录</a>；商店更新见下方。</p>

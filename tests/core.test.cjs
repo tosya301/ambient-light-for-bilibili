@@ -282,3 +282,10 @@ test('ordinary panel edits preserve a newer consent choice and an in-progress lo
     assert.equal(stored.spread,B.defaults.spread);assert.equal(stored.blur,B.defaults.blur);
   }finally{panel.destroy();}
 });
+
+test('demo version, both manifest version fields and the package version agree',()=>{
+  const manifest=require('../extension/manifest.json');
+  assert.equal(globalThis.BiliGlow.version,manifest.version);
+  assert.equal(manifest.version_name,manifest.version);
+  assert.equal(require('../package.json').version,manifest.version);
+});

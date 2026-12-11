@@ -5,16 +5,19 @@
   let settings={...B.defaults},settingsReady=false,video=null,cleanVideo=()=>{},frameId=null,timerId=null,layoutId=null;
   let lastFrame=0,nextPaint=0,needsDraw=false,painted=false,visible=false,blocked=false,supported=false,layoutDirty=true,frames=0;
   let status={text:'等待播放器',error:false},ui=null,panel=null,panelHost=null,launcher=null,root=null,canvas=null,ctx=null;
-  let stage=null,backdrop=null,mode='normal',barEffect=null,frameEffect=null,barStatus='宽屏去边已关闭',fullscreenLetterbox=false,clearPlan=null;
+  let stage=null,backdrop=null,mode='normal',barEffect=null,frameEffect=null,fullscreenLetterbox=false,clearPlan=null;
   const danmakuEffect=P.createDanmakuBounds();
   const liveBoundsEffect=P.createLiveBounds();
   let launcherPosition=null,drag=null,suppressLauncherClick=false;
-  const setBarStatus=text=>{barStatus=text;panel?.setBarStatus(text);};
+  // Both panels read the current detector. Disposing a player must also
+  // discard its last percentage, even if the next detector starts disabled.
+  const barStatus=()=>barEffect?.status??(kind==='live'&&video?'直播保留完整画面 · 自动去边仅用于视频宽屏':'宽屏去边已关闭');
+  const syncBarStatus=()=>panel?.setBarStatus(barStatus());
   let kind=P.pageKind(location);
   // Bilibili comments live in open shadow roots. Page CSS cannot reach the
   // editor or the fixed bottom wrapper; changing inherited --bg1/--bg3 would
   // also erase emoji menus and dialogs. Only patch these observed surfaces.
-  const commentStyles=new Map(),commentLoadingObservers=new Map();
+  const commentSurfaces=new Map();
   const commentHosts='bili-comments,bili-comments-header-renderer,bili-comment-thread-renderer,bili-comment-renderer,bili-comment-replies-renderer,bili-comment-reply-renderer,bili-comment-box';
   const commentCSS={
     'bili-comment-thread-renderer':`
@@ -23,8 +26,9 @@
     `,
     'bili-comment-renderer':`
       /* Render informational tags like the adjacent date, without a badge
-         surface over the ambient image. Leave empty placeholders untouched. */
-      :host([data-biliglow-comments-active]) #tags > .tag[style*="--bili-comment-tag-bg-dark"]:not(:empty) {
+         surface. Recycled labels can lose their text before the site removes
+         its palette. Plain unstyled placeholders stay untouched. */
+      :host([data-biliglow-comments-active]) #tags > .tag[style*="--bili-comment-tag-bg-dark"] {
         background:transparent!important;
         color:var(--text3)!important;
         padding:0!important;
@@ -80,19 +84,19 @@
     const enabled=active&&kind==='video',dark=enabled&&settings.dark;
     if(enabled===commentsActive&&dark===commentsDark)return;
     commentsActive=enabled;commentsDark=dark;
-    for(const host of commentStyles.keys()){
+    for(const host of commentSurfaces.keys()){
       host.toggleAttribute('data-biliglow-comments-active',enabled);
       host.toggleAttribute('data-biliglow-comments-dark',dark);
     }
   }
   function syncCommentSurfaces(){
     const active=document.documentElement.hasAttribute('data-biliglow-active');
-    for(const [host,style] of commentStyles){
+    for(const [host,{style,observer}] of commentSurfaces){
       if(!active||kind==='live'||!host.isConnected){
         host.removeAttribute('data-biliglow-comments-active');host.removeAttribute('data-biliglow-comments-dark');
-        commentLoadingObservers.get(host)?.disconnect();commentLoadingObservers.delete(host);
+        observer?.disconnect();
         host.removeAttribute('data-biliglow-replies-loading');
-        style.remove();commentStyles.delete(host);
+        style.remove();commentSurfaces.delete(host);
       }
     }
     if(!active||kind==='live')return;
@@ -104,23 +108,22 @@
         if(css){
           if(!host.hasAttribute('data-biliglow-comments-active'))host.setAttribute('data-biliglow-comments-active','');
           if(host.hasAttribute('data-biliglow-comments-dark')!==settings.dark)host.toggleAttribute('data-biliglow-comments-dark',settings.dark);
-          let style=commentStyles.get(host);
-          if(!style){
-            style=document.createElement('style');style.dataset.biliglowComments='';
-            // The gate also restores backgrounds immediately during mode changes.
+          let surface=commentSurfaces.get(host);
+          if(!surface){
+            const style=document.createElement('style');style.dataset.biliglowComments='';
             style.textContent=css;
-            commentStyles.set(host,style);
+            surface={style};
+            if(host.localName==='bili-comment-replies-renderer'){
+              // Firefox may miss :has() changes inside :host(). Keep the
+              // observer tied to the same component as its injected style.
+              const syncLoading=()=>host.toggleAttribute('data-biliglow-replies-loading',Boolean(shadow.querySelector('#expander-contents > #spinner')));
+              surface.observer=new MutationObserver(syncLoading);
+              surface.observer.observe(shadow,{childList:true,subtree:true});
+              syncLoading();
+            }
+            commentSurfaces.set(host,surface);
           }
-          if(style.parentNode!==shadow)shadow.append(style);
-          if(host.localName==='bili-comment-replies-renderer'&&!commentLoadingObservers.has(host)){
-            // Firefox can miss dynamic :has() invalidation below :host().
-            // Watch only this reply root; update before paint, even for a fast
-            // request or replacement of the expander inside the same root.
-            const syncLoading=()=>host.toggleAttribute('data-biliglow-replies-loading',Boolean(shadow.querySelector('#expander-contents > #spinner')));
-            const observer=new MutationObserver(syncLoading);
-            observer.observe(shadow,{childList:true,subtree:true});
-            commentLoadingObservers.set(host,observer);syncLoading();
-          }
+          if(surface.style.parentNode!==shadow)shadow.append(surface.style);
         }
         visit(shadow);
       }
@@ -140,7 +143,7 @@
     root.setAttribute('aria-hidden','true');
     // A negative child of the isolated body paints AFTER its background but BEFORE page content.
     root.style.cssText='position:fixed;inset:0;pointer-events:none!important;z-index:-1;overflow:hidden;contain:strict;display:none;';
-    root.dataset.version='0.5.10';
+    root.dataset.version=B.version;
     root.dataset.fullscreenBarsPolicy='overlay-aware';
     const shadow=root.attachShadow({mode:'open'});
     canvas=document.createElement('canvas');canvas.width=256;canvas.height=144;
@@ -226,7 +229,7 @@
     panelHost.style.top=`${clampPosition(top,p.height,innerHeight)}px`;
   }
   function togglePanel(open){
-    if(open&&!panel){panel=B.mountPanel(panelHost.attachShadow({mode:'open'}),{closable:true,onClose:()=>togglePanel(false)});panel.setStatus(status.text,status.error);panel.setBarStatus(barStatus);}
+    if(open&&!panel){panel=B.mountPanel(panelHost.attachShadow({mode:'open'}),{closable:true,onClose:()=>togglePanel(false)});panel.setStatus(status.text,status.error);syncBarStatus();}
     panelHost.hidden=!open;launcher.setAttribute('aria-expanded',String(open));
     positionPanel();
     if(open)panel.focus();else if(!settings.hideLauncher)launcher.focus();
@@ -252,14 +255,14 @@
     }
     startFrames();
   }
-  function draw(now=performance.now(),force=false){
+  function draw(now=performance.now()){
     if(!allowed()||video.readyState<2||!video.videoWidth)return;
     try{
       barEffect?.sample(now,fullscreenLetterbox);
       // A newly confirmed source bar changes only the outer-light gate.
       // Apply it before another canvas paint can expose the grey margin.
       if(fullscreenLetterbox&&layoutDirty)layout();
-      if(!allowed())return;
+      if(!allowed()||settings.strength===0)return;
       const crop=barEffect?.crop||{top:0,bottom:0,left:0,right:0};
       const sx=clearPlan?.sx??video.videoWidth*crop.left,sy=clearPlan?.sy??video.videoHeight*crop.top;
       const sw=clearPlan?.sw??video.videoWidth*(1-crop.left-crop.right),sh=clearPlan?.sh??video.videoHeight*(1-crop.top-crop.bottom);
@@ -269,10 +272,11 @@
       if(canvas.height!==targetHeight){canvas.height=targetHeight;painted=false;}
       const dt=lastFrame?Math.min(500,now-lastFrame):1000;
       // Clear footage must replace the previous picture, including motion.
-      ctx.globalAlpha=(clearPlan||!painted||force)?1:B.blendAlpha(dt,settings.smoothing);
+      ctx.globalAlpha=(clearPlan||!painted||needsDraw)?1:B.blendAlpha(dt,settings.smoothing);
       ctx.drawImage(video,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
-      // A full paint also satisfies a refresh already queued by the bar detector or a media event.
-      if(force)needsDraw=false;
+      // A pause offscreen still needs its exact frame when the player returns.
+      // Only a successful paint or a player handoff consumes that request.
+      needsDraw=false;
       painted=true;lastFrame=now;frames++;root.dataset.frames=String(frames);
       root.style.display='block';root.style.visibility='visible';updatePlaybackStatus();
     }catch(error){
@@ -282,6 +286,11 @@
       console.warn('[BiliGlow] Video frame unavailable:',error.name);
     }
   }
+  function syncFrames(){
+    if(!allowed())return;
+    if(needsDraw||!painted)draw();
+    startFrames();
+  }
   function invalidate(force=false){
     layoutDirty=true;needsDraw=needsDraw||force===true;
     if(layoutId!==null)return;
@@ -290,8 +299,7 @@
       // A removal can reach ResizeObserver before the next periodic player check.
       if(video&&!video.isConnected){reconcile();return;}
       if(layoutDirty)layout();
-      if(allowed()){if(needsDraw||!painted)draw(performance.now(),true);startFrames();}
-      needsDraw=false;
+      syncFrames();
     });
   }
   function updatePlaybackStatus(){
@@ -335,7 +343,7 @@
     const nextStage=active?presentation.stage:null;
     setStage(nextStage);
     mode=presentation.mode;
-    const nextClear=active&&settings.clearBackground&&kind==='video'&&mode==='normal'
+    const nextClear=active&&settings.strength>0&&settings.clearBackground&&kind==='video'&&mode==='normal'
       &&video.closest('.bpx-player-container')?.getAttribute('data-screen')!=='mini'
       ?B.clearBackgroundPlan(video.videoWidth,video.videoHeight,{width:innerWidth,height:innerHeight},globalThis.devicePixelRatio):null;
     const wasClear=Boolean(clearPlan);
@@ -356,7 +364,7 @@
       visible=false;root.style.display='none';cancelFrames();
       setStatus(blocked?'此视频暂时无法生成光效，播放不受影响':!settings.enabled?'氛围光已关闭':document.hidden?'后台待机':fs?'系统全屏 · 氛围光待机':kind==='live'?'等待直播画面 · 停播时自动待机':'等待播放器',blocked);return;
     }
-    root.style.display='block';root.style.visibility=painted&&!blocked?'visible':'hidden';
+    root.style.display='block';root.style.visibility=(painted||settings.strength===0)&&!blocked?'visible':'hidden';
     // Apply the frame and its page footprint before measuring the video. A
     // taller recording can grow when rounded clipping becomes active.
     const origin=root.getBoundingClientRect();
@@ -406,6 +414,14 @@
     canvas.style.opacity=String(Math.min(1,settings.strength/100));
     // An opaque video that fills the viewport leaves nowhere to project light.
     if(l<=1&&t<=1&&right>=innerWidth-1&&bottom>=innerHeight-1){visible=false;root.style.display='none';cancelFrames();setStatus('画面已铺满屏幕 · 无外侧光效空间');return;}
+    if(settings.strength===0){
+      // Keep the frame shadow, fullscreen shield and optional bar analysis independent of the light bitmap.
+      painted=false;
+      const detectCrop=mode==='theater'&&(settings.removeHorizontalBars||settings.removeVerticalBars);
+      if(!detectCrop&&!fullscreenLetterbox){visible=false;cancelFrames();}
+      if(!blocked)setStatus('光强为零 · 已暂停光效');
+      return;
+    }
     if(painted&&!blocked){root.style.display='block';updatePlaybackStatus();}
   }
   const resizeObserver=new ResizeObserver(invalidate);
@@ -416,9 +432,9 @@
     needsDraw=false;
     cancelFrames();cleanVideo();barEffect?.dispose();barEffect=null;frameEffect?.clear();danmakuEffect.clear();liveBoundsEffect.clear();resizeObserver.disconnect();modeObserver.disconnect();setStage(null);video=next;painted=false;lastFrame=0;blocked=false;
     if(canvas){canvas.width=256;canvas.height=144;root.style.display='none';}
+    if(next&&kind==='video')barEffect=globalThis.BiliGlowVideoBars.create(next,{onChange:()=>{painted=false;invalidate(true);},onStatus:syncBarStatus});
+    syncBarStatus();
     if(!next){setStatus('等待播放器');return;}
-    if(kind==='live')setBarStatus('直播保留完整画面 · 自动去边仅用于视频宽屏');
-    else barEffect=globalThis.BiliGlowVideoBars.create(next,{onChange:()=>{painted=false;invalidate(true);},onStatus:setBarStatus});
     const refresh=()=>{blocked=false;invalidate(true);};
     const pause=()=>{cancelFrames();invalidate(true);};
     const reset=()=>{barEffect?.reset();painted=false;lastFrame=0;blocked=false;canvas.width=256;canvas.height=144;root.style.display='none';setStatus('等待视频加载');invalidate();};
@@ -461,7 +477,7 @@
       bind(P.selectVideo(document,kind));
     }else bind(null);
     document.documentElement.toggleAttribute('data-biliglow-dark',supported&&Boolean(video)&&B.isActive(settings)&&settings.dark);
-    if(root){layoutDirty=true;layout();if(allowed()){if(!painted)draw(performance.now(),true);startFrames();}}
+    if(root){layout();syncFrames();}
     syncCommentSurfaces();
   }
   let settingsRevision=0;
@@ -490,7 +506,7 @@
     if((supported&&B.isActive(settings))||P.pageKind(location)!==kind)reconcile();
   },1000);
   if(globalThis.chrome?.runtime?.onMessage)chrome.runtime.onMessage.addListener((message,_sender,reply)=>{
-    if(message?.type==='BILIGLOW_STATUS')reply({...status,barStatus});
+    if(message?.type==='BILIGLOW_STATUS')reply({...status,barStatus:barStatus()});
   });
   reconcile();
 })();

@@ -80,7 +80,9 @@ test('disabled and zero-strength previews suppress only the light while the land
   assert.equal(f.paints,stopped);assert.equal(f.queue.size,0);
   f.preview.update({smoothing:0});assert.equal(f.styles.get('--preview-transition'),'0ms');
   f.preview.update({enabled:true,strength:0});assert.equal(f.styles.get('--preview-opacity'),'0');
+  f.frames(20);assert.equal(f.queue.size,0);assert.equal(f.paints,stopped,'zero strength also suspends preview animation');
   f.preview.update({strength:100});assert.ok(Number(f.styles.get('--preview-opacity'))>0);
+  f.frames(20);assert.ok(f.paints>stopped);
   f.preview.destroy();
 });
 test('clear preview covers the panel without spatial or temporal blur and restores saved styling when switched off',()=>{
