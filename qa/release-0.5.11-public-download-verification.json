@@ -1,0 +1,44 @@
+{
+  "version": "0.5.11",
+  "releaseUrl": "https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.11",
+  "commit": "df364e3b82488caec06bad195ab0137b84569a96",
+  "publicAt": "2026-12-11T22:43:26Z",
+  "archives": [
+    {
+      "platform": "chromium",
+      "name": "Ambient-light-for-Bilibili-0.5.11-chromium.zip",
+      "bytes": 220393,
+      "sha256": "6baf4519dbc95b35ae1feb1665e81b3564d12153091f4aafb84ea8a2c38e53ff",
+      "entries": 18,
+      "download": "https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.11/Ambient-light-for-Bilibili-0.5.11-chromium.zip",
+      "httpStatus": 200,
+      "zipCrc": "ok",
+      "byteIdentical": true,
+      "anonymous": true
+    },
+    {
+      "platform": "firefox",
+      "name": "Ambient-light-for-Bilibili-0.5.11-firefox.zip",
+      "bytes": 230876,
+      "sha256": "a1bc9c717402af56e585c1e62a1cedf0ef5160a696899a27dc9932a8b6052442",
+      "entries": 19,
+      "download": "https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.11/Ambient-light-for-Bilibili-0.5.11-firefox.zip",
+      "httpStatus": 200,
+      "zipCrc": "ok",
+      "byteIdentical": true,
+      "anonymous": true
+    },
+    {
+      "platform": "source",
+      "name": "Ambient-light-for-Bilibili-0.5.11-source.zip",
+      "bytes": 242194,
+      "sha256": "fe93ce4e0270984e5bed37c6d6749f7377edb951fd7221965294d5fa606e30ba",
+      "entries": 22,
+      "download": "https://github.com/tosya301/ambient-light-for-bilibili/releases/download/v0.5.11/Ambient-light-for-Bilibili-0.5.11-source.zip",
+      "httpStatus": 200,
+      "zipCrc": "ok",
+      "byteIdentical": true,
+      "anonymous": true
+    }
+  ]
+}

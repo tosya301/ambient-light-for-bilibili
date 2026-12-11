@@ -1,0 +1,51 @@
+{
+  "version": "0.5.11",
+  "date": "2026-12-11",
+  "timezone": "America/New_York",
+  "releaseUrl": "https://github.com/tosya301/ambient-light-for-bilibili/releases/tag/v0.5.11",
+  "releaseCommit": "df364e3b82488caec06bad195ab0137b84569a96",
+  "packageVerification": "release-0.5.11-public-download-verification.json",
+  "chrome": {
+    "version": "0.5.11",
+    "submitted": true,
+    "status": "Pending review",
+    "previousPublishedVersion": "0.5.9",
+    "storeUrl": "https://chromewebstore.google.com/detail/inmkpmcmgnhbljonlgacogfbffdcckjj",
+    "package": "chromium",
+    "publishAutomaticallyAfterReview": true,
+    "descriptionAndTestInstructionsSaved": true
+  },
+  "edge": {
+    "version": "0.5.11",
+    "submitted": true,
+    "status": "In review",
+    "previousPublishedVersion": "0.5.9",
+    "storeUrl": "https://microsoftedge.microsoft.com/addons/detail/fhdfccdfkecapkgldeifoplbjoccnjak",
+    "package": "chromium",
+    "descriptionAndCertificationNotesSaved": true,
+    "certificationNoteCharacters": 1304
+  },
+  "firefox": {
+    "version": "0.5.11",
+    "submitted": true,
+    "status": "Awaiting Review",
+    "previousPublishedVersion": "0.5.9",
+    "storeUrl": "https://addons.mozilla.org/zh-CN/firefox/addon/ambient-light-for-bilibili/",
+    "package": "firefox",
+    "versionId": 6845169,
+    "fileId": 5389206,
+    "matchingSourceAttached": true,
+    "releaseAndReviewerNotesSaved": true,
+    "descriptionSaved": true,
+    "validationErrors": 0,
+    "validationWarnings": 3,
+    "warningType": "Unsafe assignment to innerHTML",
+    "minimumFirefoxVersion": "140.0",
+    "platform": "desktop"
+  },
+  "limits": [
+    "Statuses are recorded at submission, before approval or public rollout.",
+    "The GitHub Firefox ZIP is unsigned and for temporary loading.",
+    "Store installation and upgrade behavior were not tested."
+  ]
+}
